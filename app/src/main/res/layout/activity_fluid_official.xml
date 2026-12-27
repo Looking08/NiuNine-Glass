@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  官方流体云三级设置页（2.21.0）：官方强化开关 + 手动唤醒官方卡片按钮。
+  与模块流体云互相独立，可同时开启。
+-->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg"
+    android:fillViewport="true"
+    android:overScrollMode="never">
+
+    <LinearLayout
+        android:id="@+id/content"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingBottom="22dp">
+
+        <LinearLayout
+            android:id="@+id/header"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingStart="16dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="22dp"
+            android:paddingBottom="14dp">
+
+            <TextView
+                android:id="@+id/btnBack"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:gravity="center"
+                android:clickable="true"
+                android:focusable="true"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:text="‹"
+                android:textColor="@color/text_main"
+                android:textSize="26sp" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tvWordmark"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="NiuNine"
+                    android:textColor="@color/text_main"
+                    android:textSize="24sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvSubtitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:text="官方流体云"
+                    android:textColor="@color/text_sub"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- ================= 开关 / 状态 ================= -->
+        <LinearLayout style="@style/Card" android:layout_marginTop="8dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    style="@style/CardTitle"
+                    android:layout_weight="1"
+                    android:text="官方流体云" />
+
+                <TextView
+                    android:id="@+id/tvOfficialBadge"
+                    style="@style/Badge"
+                    android:text="读取中" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvOfficialState"
+                style="@style/Hint"
+                android:layout_marginTop="6dp"
+                android:text="读取中…" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="12dp"
+                android:background="@color/line" />
+
+            <Switch
+                android:id="@+id/swOfficialBoost"
+                style="@style/RowSwitch"
+                android:layout_marginTop="6dp"
+                android:text="启用官方流体云（充电时自动唤醒）" />
+
+            <TextView
+                style="@style/Hint"
+                android:layout_marginTop="2dp"
+                android:text="充电时自动唤醒小牛进程并调一次官方 OPPO 车联 SDK 初始化，让官方车联充电流体云每次充电都出现；充电期间每 15 分钟闹钟保底重试。不造假数据，卡片内容由官方车联与车辆蓝牙提供。改完需要重开小牛电动才生效。可与模块流体云同时开启，两者互不影响。" />
+        </LinearLayout>
+
+        <!-- ================= 手动唤醒 ================= -->
+        <LinearLayout style="@style/Card" android:layout_marginTop="10dp">
+
+            <TextView
+                style="@style/CardTitle"
+                android:text="手动唤醒官方卡片" />
+
+            <TextView
+                style="@style/Hint"
+                android:layout_marginTop="4dp"
+                android:text="不用等充电边沿：点一下立刻让小牛进程调一次官方 OPPO 车联 SDK 初始化（INIT_OPLUS_SDK）。适合在刚划掉官方卡片、或想验证车联是否还活着时用。" />
+
+            <TextView
+                android:id="@+id/btnOfficialWake"
+                style="@style/BtnPrimary"
+                android:layout_marginTop="14dp"
+                android:text="手动唤醒官方卡片" />
+
+            <TextView
+                style="@style/Hint"
+                android:layout_marginTop="10dp"
+                android:text="说明：官方卡片由 ColorOS 车联与车辆蓝牙提供，模块只负责唤醒初始化。如果卡片刚被划掉且当前车况完全没有变化（例如 100% 稳定充电），唤醒后也要等下一次充电状态变化才会重新出现。" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvFooter"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:layout_marginStart="26dp"
+            android:layout_marginEnd="26dp"
+            android:gravity="center"
+            android:lineSpacingExtra="3dp"
+            android:textColor="@color/text_hint"
+            android:textSize="10.5sp" />
+    </LinearLayout>
+</ScrollView>

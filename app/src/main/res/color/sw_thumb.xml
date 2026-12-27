@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Switch 的滑块颜色。
+  不指定的话，用的是系统 DeviceDefault 的强调色（那种淡青 / 亮紫），
+  跟九号的深蓝完全不搭；而且不同 ROM 强调色不一样，截图出来每台机器都不同色。
+-->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_enabled="false" android:color="#D8DCE4" />
+    <item android:state_checked="true" android:color="@color/brand" />
+    <item android:color="#FFFFFF" />
+</selector>

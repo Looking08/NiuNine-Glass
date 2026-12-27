@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Switch 的轨道颜色：开 → 品牌蓝的浅色调，关 → 中性灰。 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_enabled="false" android:color="#EFF1F5" />
+    <item android:state_checked="true" android:color="#8C97B4" />
+    <item android:color="#E1E5EC" />
+</selector>

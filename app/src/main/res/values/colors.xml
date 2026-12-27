@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  模块 App 的配色。
+  取自九号出行客户端的实际色板（车况页实测）：
+  深蓝 #1E253D 是它的主文字色，桃色 #FBE6D2 是卡片内嵌块的底色。
+  这不是随手挑的 —— 模块做的事就是「把小牛刷成九号」，App 本身也该是这套颜色，
+  否则用户点开设置页会有「两个东西」的割裂感。
+-->
+<resources>
+    <color name="bg">#F2F4F8</color>
+    <color name="card">#FFFFFF</color>
+    <color name="line">#EDEFF2</color>
+
+    <color name="brand">#1E253D</color>
+    <color name="brand_deep">#141A2C</color>
+    <color name="brand_2">#2E3A5C</color>
+    <color name="peach">#FBE6D2</color>
+
+    <color name="text_on_brand">#FFFFFF</color>
+    <color name="text_main">#1E253D</color>
+    <color name="text_sub">#767279</color>
+    <color name="text_hint">#A8ACB8</color>
+
+    <color name="ok">#1FA463</color>
+    <color name="ok_soft">#E7F6EE</color>
+    <color name="off">#9AA0A6</color>
+    <color name="off_soft">#F0F1F3</color>
+    <color name="warn">#E8912A</color>
+    <color name="warn_soft">#FFF3E2</color>
+
+    <color name="field">#F7F8FA</color>
+</resources>

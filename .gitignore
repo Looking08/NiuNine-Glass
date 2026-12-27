@@ -1,0 +1,21 @@
+# 构建产物与本地配置
+.gradle/
+.kotlin/
+build/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# 签名与密钥（请勿上传）
+*.jks
+*.keystore
+*.p12
+
+# 日志与临时文件
+logs/
+*.log
+*.hprof
+.DS_Store

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Switch 的轨道。
+  自绘而不是给系统轨道上 tint：系统那条轨道是带 alpha 的 9-patch，
+  tint 上去之后颜色会被 alpha 稀释（实测开态渲染出来接近 #E1E5EC 的浅灰，
+  跟关态几乎看不出来，用户以为开关没打开）。
+  自己画一个不透明的胶囊，颜色就是所见即所得。
+-->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_checked="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/brand" />
+            <corners android:radius="100dp" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#DCE0E8" />
+            <corners android:radius="100dp" />
+        </shape>
+    </item>
+</selector>

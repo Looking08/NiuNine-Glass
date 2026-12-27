@@ -1,0 +1,186 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  主题优化的详情页（2.17.0 从首页拆出来）。
+  内容与上一版的「卡片一」完全一致，只是不再是首页的一部分。
+-->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg"
+    android:fillViewport="true"
+    android:overScrollMode="never">
+
+    <LinearLayout
+        android:id="@+id/content"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingBottom="22dp">
+
+        <LinearLayout
+            android:id="@+id/header"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingStart="16dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="22dp"
+            android:paddingBottom="14dp">
+
+            <!--
+              返回用「‹」而不是一个箭头图标：这个 App 里没有 androidx，也没有图标资源，
+              用文本符号是最轻的做法，而且能跟随系统字体缩放。
+              点击区域靠 44dp 的宽度撑开，不用额外包一层。
+            -->
+            <TextView
+                android:id="@+id/btnBack"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:gravity="center"
+                android:clickable="true"
+                android:focusable="true"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:text="‹"
+                android:textColor="@color/text_main"
+                android:textSize="26sp" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tvWordmark"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="NiuNine"
+                    android:textColor="@color/text_main"
+                    android:textSize="24sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvSubtitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:text="主题优化 · 作用于 com.niu.cloud"
+                    android:textColor="@color/text_sub"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout style="@style/Card" android:layout_marginTop="8dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    style="@style/CardTitle"
+                    android:layout_weight="1"
+                    android:text="外观" />
+
+                <TextView
+                    android:id="@+id/tvThemeBadge"
+                    style="@style/Badge"
+                    android:text="读取中" />
+            </LinearLayout>
+
+            <Switch
+                android:id="@+id/swTheme"
+                style="@style/RowSwitch"
+                android:layout_marginTop="8dp"
+                android:text="启用九号主题" />
+
+            <TextView
+                style="@style/Hint"
+                android:layout_marginTop="2dp"
+                android:text="总开关。关掉之后下面的细分项不生效。改完都要重开小牛电动才看得到。" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="12dp"
+                android:background="@color/line" />
+
+            <Switch
+                android:id="@+id/swRadius"
+                style="@style/RowSwitch"
+                android:layout_marginTop="6dp"
+                android:text="圆角抬升（10dp → 16dp）" />
+
+            <Switch
+                android:id="@+id/swGlass"
+                style="@style/RowSwitch"
+                android:text="液态玻璃底栏" />
+
+            <Switch
+                android:id="@+id/swFont"
+                style="@style/RowSwitch"
+                android:text="九号 MiSans 字体" />
+
+            <Switch
+                android:id="@+id/swRename"
+                style="@style/RowSwitch"
+                android:text="页签文案改成九号说法" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="8dp"
+                android:background="@color/line" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    style="@style/FieldLabel"
+                    android:layout_weight="1"
+                    android:text="玻璃强度" />
+
+                <TextView
+                    android:id="@+id/tvGlassVal"
+                    style="@style/FieldLabel"
+                    android:text="80" />
+            </LinearLayout>
+
+            <SeekBar
+                android:id="@+id/sbGlass"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:max="100"
+                android:paddingStart="0dp"
+                android:paddingEnd="0dp"
+                android:progress="80"
+                android:progressBackgroundTint="@color/line"
+                android:progressTint="@color/brand"
+                android:thumbTint="@color/brand" />
+
+            <TextView
+                style="@style/Hint"
+                android:layout_marginTop="2dp"
+                android:text="0 = 纯磨砂，100 = 完整折射。" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvFooter"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:layout_marginStart="26dp"
+            android:layout_marginEnd="26dp"
+            android:gravity="center"
+            android:lineSpacingExtra="3dp"
+            android:textColor="@color/text_hint"
+            android:textSize="10.5sp" />
+    </LinearLayout>
+</ScrollView>

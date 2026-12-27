@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  头部渐变。
+  angle=270 → 起色在「上」、终色在「下」，这样 statusBar 设成 #2E3A5C 后
+  与头部第一行像素完全同色，看起来是一整块（否则状态栏和标题栏之间会有明显接缝）。
+
+  底部两角做 26dp 圆角：卡片用 -14dp 的负 margin 压在头部下沿，
+  头部带圆角时这个「压上来」的动作才成立，否则就是一块白方块贴在一块蓝方块上。
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient
+        android:angle="270"
+        android:startColor="#2E3A5C"
+        android:endColor="#161C2E" />
+    <corners
+        android:bottomLeftRadius="26dp"
+        android:bottomRightRadius="26dp" />
+</shape>

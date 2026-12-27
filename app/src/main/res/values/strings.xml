@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NiuNine Glass</string>
+    <string name="xposed_description">把小牛电动的界面还原为九号出行风格，并将底部 Dock 换成液态玻璃。</string>
+
+    <string-array name="module_scope">
+        <item>com.niu.cloud</item>
+    </string-array>
+</resources>

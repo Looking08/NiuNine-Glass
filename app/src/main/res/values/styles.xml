@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  模块 App 的样式。
+
+  1) 只用最基础的 android.widget 控件。这个 App 的进程里没有 androidx，
+     引 SwitchCompat / MaterialCardView 会直接 ClassNotFound（模块 App 崩了，
+     用户看到的就是「点开图标没反应」）。这也是原来的设置页坚持纯 TextView 的原因。
+
+  2) **这里刻意不写 fontFamily**（2.17.1 更正）。
+     曾经每个 style 都加了 android:fontFamily="sans-serif" 想避开怪字体，实测无效 ——
+     测试机（PJZ110）settings system 里 current_typeface_name=OPPO Serif，
+     ColorOS 是在 fontconfig 层把**默认字族**整个换掉的，应用内点名 sans-serif 也会被映射成宋体。
+     所以字体不在 XML 里解决，改成运行时整页套「具体文件」的 Typeface：
+     见 ui/NineSans.kt（assets/fonts/NineSansSC-*.ttf，源自系统 SysSans-Hans = OPPO Sans 4.0 SC）
+     和 ui/UiBase.kt 的 onCreate 最后两行。指定文件就绕开了默认字族映射，
+     这样无论用户把系统字体设成什么，模块界面都和九号一致（黑体）。
+     XML 里不写 fontFamily 反而更省事：运行时遍历一次就全换了，不用每个 style 都维护一遍。
+-->
+<resources>
+
+    <style name="Card">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:background">@drawable/bg_card</item>
+        <item name="android:padding">16dp</item>
+        <item name="android:layout_marginStart">16dp</item>
+        <item name="android:layout_marginEnd">16dp</item>
+        <item name="android:elevation">0dp</item>
+    </style>
+
+    <style name="CardTitle">
+        <item name="android:textSize">16sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/text_main</item>
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+    </style>
+
+    <style name="Badge">
+        <item name="android:textSize">11sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/ok</item>
+        <item name="android:background">@drawable/bg_badge</item>
+        <item name="android:paddingStart">10dp</item>
+        <item name="android:paddingEnd">10dp</item>
+        <item name="android:paddingTop">3dp</item>
+        <item name="android:paddingBottom">3dp</item>
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+    </style>
+
+    <style name="RowText">
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/text_main</item>
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+    </style>
+
+    <style name="RowSwitch">
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/text_main</item>
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:paddingTop">6dp</item>
+        <item name="android:paddingBottom">6dp</item>
+        <item name="android:thumb">@drawable/sw_thumb_sel</item>
+        <item name="android:track">@drawable/sw_track_sel</item>
+        <item name="android:switchPadding">12dp</item>
+        <item name="android:switchMinWidth">46dp</item>
+    </style>
+
+    <style name="FieldLabel">
+        <item name="android:textSize">12.5sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/text_main</item>
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+    </style>
+
+    <style name="Hint">
+        <item name="android:textSize">11.5sp</item>
+        <item name="android:textColor">@color/text_sub</item>
+        <item name="android:lineSpacingExtra">3dp</item>
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+    </style>
+
+    <!--
+      按钮不用 <Button> 而是 <TextView>。
+      原因：<Button> 的背景会被主题的 backgroundTint 二次着色（DeviceDefault 下
+      自定义 shape 经常被染成主题强调色，圆角也跟着变），而且自带 minHeight/minWidth
+      和上下 inset，48dp 的按钮实际会被撑到 52dp 以上，两个按钮的间距就乱了。
+      TextView + clickable 完全等价于按钮，颜色和尺寸 100% 可控。
+    -->
+    <style name="BtnPrimary">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:background">@drawable/bg_btn_primary</item>
+        <item name="android:gravity">center</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:textColor">@color/text_on_brand</item>
+        <item name="android:textSize">14.5sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="BtnGhost">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">46dp</item>
+        <item name="android:background">@drawable/bg_btn_ghost</item>
+        <item name="android:gravity">center</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:textColor">@color/text_main</item>
+        <item name="android:textSize">14sp</item>
+    </style>
+
+</resources>

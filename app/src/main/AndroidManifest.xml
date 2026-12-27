@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+      2.16.0 起流体云的「发通知」从宿主搬到了本 App 自己身上。
+
+      原因是硬性的：Android 16 的 Live Updates（ColorOS 叫流体云）要求
+      **发通知的 App 自己在 manifest 里声明 POST_PROMOTED_NOTIFICATIONS**。
+      小牛的官方 APK 我们改不了，所以借它的身份发的通知永远不会被提升
+      （真机 dumpsys 对比：com.niu.cloud 没有这条权限，com.fluidcloud.niu 有且 granted=true）。
+      现在数据在宿主进程里读，通知由本 App 发 —— 权限也就落在本 App 名下。
+
+      POST_PROMOTED_NOTIFICATIONS 是 normal 权限，安装时自动授予，不需要运行时申请；
+      但 POST_NOTIFICATIONS 是运行时权限，用户必须点一次允许（设置页有入口）。
+    -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+
+    <!--
+      2.18.9：充电时模块 App 需要被宿主后台推送唤醒；ColorOS 的「忽略电池优化」白名单
+      能让它不被待机冻结。流体云设置页有入口申请（系统弹窗，用户自己点允许）。
+    -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- 2.18.9：开机 / 模块更新后重新排上看门狗闹钟（见 FcWatchdog / FcBootReceiver）。 -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!--
+      模块 App 这一侧需要"看得见"小牛电动：配置要广播回给它，流体云的入口按钮也要跳它的设置页。
+      宿主那一侧没法加（APK 不是我们的），所以那边只能靠隐式广播绕开可见性检查。
+    -->
+    <queries>
+        <package android:name="com.niu.cloud" />
+    </queries>
+
+    <application
+        android:name=".App"
+        android:allowBackup="false"
+        android:icon="@drawable/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+
+        <!-- 模块三件套（经典元数据，管理器据此识别模块） ===== -->
+        <meta-data android:name="xposedmodule" android:value="true" />
+        <meta-data android:name="xposeddescription" android:value="@string/xposed_description" />
+        <meta-data android:name="xposedminversion" android:value="93" />
+
+        <!--
+          配置同步的另一半：宿主启动时会广播 ACTION_PULL 过来，这里回一份配置。
+          exported 必须 true —— 发广播的是小牛电动（另一个 App）。
+        -->
+        <receiver
+            android:name=".ConfigBridgeReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.niunine.theme.action.PULL" />
+            </intent-filter>
+        </receiver>
+
+        <!--
+          流体云的数据入口。宿主（小牛进程，看不见本模块）用显式 ComponentName 把车况
+          广播过来，这里收下就发通知 —— 不常驻、不起前台服务，几十毫秒就结束。
+
+          exported 必须 true：发广播的是另一个 App（com.niu.cloud），
+          而且宿主在 Android 11+ 的包可见性里看不到我们，只能用显式组件点名，
+          显式广播到 exported=false 的组件会被系统直接丢掉。
+        -->
+        <receiver
+            android:name=".fc.FcReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.niunine.theme.action.FC" />
+            </intent-filter>
+        </receiver>
+
+        <!--
+          2.19.0：删掉 FcLinkService 绑定服务 —— 宿主里 bindService 恒返回 false，
+          充电助手也没有任何常驻服务（dex 里无 startForeground / bindService），
+          它靠的是宿主每 60 秒一次唤醒广播 + 模块闹钟 + 白名单。
+
+          2.19.0：模块自己的看门狗闹钟与开机重排。与充电助手的 AlarmReceiver 完全同形：
+          exported=false + intent-filter（action 自身），只由本模块的 PendingIntent 触发。
+        -->
+        <receiver
+            android:name=".fc.FcAlarmReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.niunine.theme.action.FC_ALARM" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".fc.FcBootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!--
+          2.17.0：首页只放两个入口，详情都在下面这两页里。
+          exported=false —— 它们只由本 App 自己打开，没有对外入口。
+        -->
+        <activity
+            android:name=".ui.ThemeActivity"
+            android:exported="false"
+            android:label="@string/app_name" />
+
+        <activity
+            android:name=".ui.FluidActivity"
+            android:exported="false"
+            android:label="@string/app_name" />
+
+        <!-- 2.21.0：流体云二级页下的两个三级设置页 -->
+        <activity
+            android:name=".ui.FluidModuleActivity"
+            android:exported="false"
+            android:label="@string/app_name" />
+
+        <activity
+            android:name=".ui.FluidOfficialActivity"
+            android:exported="false"
+            android:label="@string/app_name" />
+
+        <activity
+            android:name=".ui.SettingsActivity"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.APPLICATION_PREFERENCES" />
+                <category android:name="de.robv.android.xposed.category.MODULE_SETTINGS" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

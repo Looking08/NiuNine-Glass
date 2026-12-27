@@ -170,9 +170,25 @@ object Kit {
 
     // ------------------------------------------------------------- 栈判断
 
-    /** 当前调用栈里是否出现某个类名前缀 —— 用于判断「这次调用是不是检测器发出的」。 */
+    /**
+     * 当前调用栈里是否出现某个名字 ——**类名或方法名**都匹配。
+     *
+     * 2.21.9：以前只看 `className`，于是 Guard.userInitiated() 里那几个
+     * 「用户操作」判据（`onBackPressed` / `onKeyDown` / `onKeyUp` /
+     * `dispatchKeyEvent` / `performClick` / `onOptionsItemSelected`）
+     * 全是**方法名**，永远命中不了 —— 用户按系统返回键时，车库页
+     * `onBackPressed → finish()` 被当成检测器干的，按 3 次才放行，
+     * 表现就是「返回好几次才能退出、中间白屏卡住」。
+     *
+     * 类名匹配仍然保留：`isSuspicious()` 查的是 `com.netease` / `htprotect`
+     * 这类包名；顺带也能命中 `OnBackPressedDispatcher` 这种方法名带关键字的类。
+     */
     fun stackHas(vararg needles: String): Boolean = runCatching {
-        Throwable().stackTrace.any { fr -> needles.any { fr.className.contains(it, ignoreCase = true) } }
+        Throwable().stackTrace.any { fr ->
+            needles.any { n ->
+                fr.className.contains(n, ignoreCase = true) || fr.methodName.contains(n, ignoreCase = true)
+            }
+        }
     }.getOrDefault(false)
 
     fun stackText(limit: Int = 12): String = runCatching {

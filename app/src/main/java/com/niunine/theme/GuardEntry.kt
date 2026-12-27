@@ -91,6 +91,7 @@ object Guard {
         // 电池健康度之类的干扰项，已经整条撤掉 —— 少一个热路径钩子，
         // 在加固包里就是少一个暴露面。
         step(api, "finishGuard") { installFinishGuard(api) }
+        step(api, "userBackProbe") { installUserBackProbe(api) }
         step(api, "neteaseDiag") { installNeteaseDiag(api, cl) }
         step(api, "nativeGuard") { installNativeGuard() }
         Kit.log("[guard] 安装完成")
@@ -244,6 +245,65 @@ object Guard {
      * 最关键的一条：检测到异常后 App 会 finish 掉当前页面。
      * 吞掉有限次数（每个 Activity 最多 2 次），既保住页面，又不会让用户按返回失效。
      */
+    /**
+     * 记录用户最近一次「返回」操作（2.21.9）。
+     *
+     * 为什么不能只靠栈判：实测车库页返回时，`finish()` 的调用栈在
+     * `NiuStateGarageActivity.n2` 这里就断了（很可能是 post/回调里异步调的），
+     * 整条栈里根本没有 `onBackPressed` / `onKeyDown` 帧 —— 之前 `userInitiated()`
+     * 于是全部失效，按返回被当成检测器 finish 吞掉（3 次后才放行），
+     * 表现就是「返回时白屏卡住、按好几次才退出去」。
+     *
+     * 所以在按键入口打时间戳：`dispatchKeyEvent` 收  到 BACK/UP、以及
+     * `onBackPressed` 被调用，都记一笔；[shouldSwallow] 在 2s 内直接放行。
+     * 只读不拦（返回值一律 null），对宿主零行为影响。
+     */
+    private fun installUserBackProbe(api: HookApi) {
+        val act = Activity::class.java
+        // 系统返回键：Activity.dispatchKeyEvent(KeyEvent)
+        runCatching {
+            val m = act.getDeclaredMethod("dispatchKeyEvent", android.view.KeyEvent::class.java)
+            api.hook(m, "guard.backkey", Int.MAX_VALUE, onEnter = { call ->
+                val ev = call.arg(0) as? android.view.KeyEvent
+                if (ev != null && ev.keyCode == android.view.KeyEvent.KEYCODE_BACK &&
+                    ev.action == android.view.KeyEvent.ACTION_UP
+                ) {
+                    lastUserBackAt = android.os.SystemClock.uptimeMillis()
+                }
+                null
+            })
+        }.onFailure { Kit.log("[guard] backkey hook 失败: ${it.message}") }
+        // 系统/页面主动调 onBackPressed()（含手势返回、OnBackPressedDispatcher）
+        runCatching {
+            val m = act.getDeclaredMethod("onBackPressed")
+            api.hook(m, "guard.onback", Int.MAX_VALUE, onEnter = {
+                lastUserBackAt = android.os.SystemClock.uptimeMillis()
+                null
+            })
+        }.onFailure { Kit.log("[guard] onback hook 失败: ${it.message}") }
+
+        // 2.21.9 补充：页面里的返回箭头 / 关闭按钮是普通点击（不走 dispatchKeyEvent，
+        // 也不一定经过 View.performClick —— 实测车库页左上角返回箭头的点击栈里
+        // 两个都没有，直接是混淆后的 onClick → n2() → finish()）。
+        // 任何触摸都会先经过 Activity.dispatchTouchEvent，这里记下最近一次按下的时间；
+        // 用户刚点过的 1.5 秒内，finish 一律放行。
+        runCatching {
+            val m = act.getDeclaredMethod("dispatchTouchEvent", android.view.MotionEvent::class.java)
+            api.hook(m, "guard.touch", Int.MAX_VALUE, onEnter = { call ->
+                val ev = call.arg(0) as? android.view.MotionEvent
+                if (ev != null) {
+                    val action = ev.actionMasked
+                    if (action == android.view.MotionEvent.ACTION_DOWN ||
+                        action == android.view.MotionEvent.ACTION_UP
+                    ) {
+                        lastUserTouchAt = android.os.SystemClock.uptimeMillis()
+                    }
+                }
+                null
+            })
+        }.onFailure { Kit.log("[guard] touch hook 失败: ${it.message}") }
+    }
+
     private fun installFinishGuard(api: HookApi) {
         val act = Activity::class.java
         listOf("finish", "finishAndRemoveTask", "finishAffinity").forEach { name ->
@@ -265,14 +325,34 @@ object Guard {
         if ((swallowed[a] ?: 0) >= MAX_SWALLOW_PER_ACTIVITY) return false
         // 用户自己按返回 / 点关闭，不拦 —— 否则「退不出去」比闪退更难受
         if (userInitiated()) return false
+        // 2.21.9：异步返回路径（栈里没有 onBackPressed 帧）靠按键/触摸时间戳放行
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastUserBackAt < USER_INITIATED_WINDOW_MS) {
+            Kit.log("[guard] 放行 ${a.javaClass.name}.finish()（${now - lastUserBackAt}ms 前有返回键）")
+            return false
+        }
+        if (now - lastUserTouchAt < USER_TOUCH_WINDOW_MS) {
+            Kit.log("[guard] 放行 ${a.javaClass.name}.finish()（${now - lastUserTouchAt}ms 前有触摸）")
+            return false
+        }
         // 其余一律按「检测器干的」处理。判据不再依赖 netease 帧：
         // native 线程 JNI 回调 finish() 时 Java 栈本来就干净。
         val block = Config.killGuardAlways || isSuspicious()
         if (block) {
-            Kit.log("[guard] 可拦 finish: class=${a.javaClass.name} finishing=${a.isFinishing} 栈=${Kit.stackText(10)}")
+            Kit.log("[guard] 可拦 finish: class=${a.javaClass.name} finishing=${a.isFinishing} focused=${a.hasWindowFocus()} 栈=${Kit.stackText(16)}")
         }
         return block
     }
+
+    /** 记录最近一次用户返回操作的时间（uptimeMillis）；见 [installUserBackProbe]。 */
+    @Volatile
+    private var lastUserBackAt = 0L
+    private const val USER_INITIATED_WINDOW_MS = 2000L
+
+    /** 记录最近一次用户触摸的时间；返回箭头/关闭按钮都是普通点击（见 [installUserBackProbe]）。 */
+    @Volatile
+    private var lastUserTouchAt = 0L
+    private const val USER_TOUCH_WINDOW_MS = 1000L
 
     /** 栈里出现这些帧 = 用户在操作，绝不拦截。 */
     private fun userInitiated(): Boolean = Kit.stackHas(

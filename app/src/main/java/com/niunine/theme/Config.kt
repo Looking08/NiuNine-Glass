@@ -11,7 +11,7 @@ package com.niunine.theme
 object Config {
 
     /** 与 build.gradle.kts 的 versionName 保持一致；宿主日志里打的版本号取自这里。 */
-    const val VERSION = "2.21.8"
+    const val VERSION = "2.21.9"
 
     /** 配置的 SharedPreferences 文件名。模块 App 写、[ConfigProvider] 读，两边必须同名。 */
     const val PREF_FOR_APP = "config"

@@ -11,7 +11,7 @@ package com.niunine.theme
 object Config {
 
     /** 与 build.gradle.kts 的 versionName 保持一致；宿主日志里打的版本号取自这里。 */
-    const val VERSION = "2.21.9"
+    const val VERSION = "2.22.4"
 
     /** 配置的 SharedPreferences 文件名。模块 App 写、[ConfigProvider] 读，两边必须同名。 */
     const val PREF_FOR_APP = "config"
@@ -33,13 +33,11 @@ object Config {
     var safeMode = false
 
     /**
-     * 金丝雀角标：默认**打开**，1.8 秒后自动淡出并移除。
-     *
-     * 1.0.5 把它关掉了，结果用户报「模块不生效」时，连「到底注入没有」都没法判断 ——
-     * 因为子页面本来就没有底栏，主题层能改的东西很少，看起来就是没变化。
-     * 现在默认打开：它只在刚进页面时闪一下，不长期挡 UI，但能一句话定性。
+     * 金丝雀角标：**2.22.2 起因用户要求已默认关闭**（Theming 也不再调用
+     * [Canary.attach]，右上角不会再出现「NiuNine x.x.x ✓ 胶囊…」提示）。
+     * 保留字段只是为了兼容旧的配置缓存/远程开关，不再影响界面。
      */
-    var canary = true
+    var canary = false
 
     /**
      * 悬浮 Dock：原底栏清空 + 收成胶囊玻璃。

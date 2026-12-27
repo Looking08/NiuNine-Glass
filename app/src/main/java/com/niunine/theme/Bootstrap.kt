@@ -56,6 +56,10 @@ object Bootstrap {
             ctx?.let { ConfigBridge.start(it) }
             readSafeModeFlag()
             crashWatchdog()
+            // 2.22.0：只提前注册 lifecycle 兜底（纯框架 API，零 hook），
+            // 避免 Guard.install（首次约 250ms）拖到宿主 Activity 过完 onCreate/onResume
+            // 才注册，整轮冷启动没主题（重装后第一次启动必现）。
+            if (ctx != null) step("主题兜底注册") { Theming.installLifecycleEarly() }
 
             // 守卫必须先装：它保护的是「App 能不能活」，主题层怎么错都不该连累它
             step("对抗层") { Guard.install(api, cl) }
@@ -156,6 +160,27 @@ object Bootstrap {
                 Kit.log("[boot] 检测到 disable_all：主题层跳过")
             }
             Kit.log("[boot] 开关文件目录=${dir.absolutePath}（safe_mode / disable_all）")
+        }
+    }
+
+    /**
+     * 2.22.1：页面真实展示过并被正常收起（onStop）→ 视为健康启动，删掉 boot_pending 标记。
+     *
+     * 为什么：原看门狗只按「启动后 25 秒内进程没了」判定异常。用户频繁开关 App
+     * （25 秒内两次退出、从最近任务划掉等）也会命中，于是自动进安全模式
+     * （`Config.safeMode=true` + `enableTheme=false`）—— 界面退回原版，
+     * 看起来就是「冷启动主题没覆盖上」。真正启动崩溃（onCreate 就死）走不到 onStop，
+     * 仍然会被计数并触发安全模式，保护不丢。
+     */
+    fun markBootShown() {
+        runCatching {
+            val dir = Kit.currentApplication()?.getExternalFilesDir("NiuNine") ?: return@runCatching
+            val pending = java.io.File(dir, "boot_pending")
+            if (pending.exists()) {
+                pending.delete()
+                java.io.File(dir, "boot_crashes").writeText("0")
+                Kit.log("[boot] 页面已正常展示并收起 → 清零异常启动标记")
+            }
         }
     }
 

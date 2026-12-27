@@ -79,7 +79,9 @@ object Kit {
         val end = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < end) {
             currentApplication()?.let { return it }
-            runCatching { Thread.sleep(200) }
+            // 2.22.0：轮询从 200ms 缩到 50ms —— 冷启动主题兜底注册越早越好，
+            // 200ms 一次可能白白错过 Activity 创建前的窗口。
+            runCatching { Thread.sleep(50) }
         }
         return null
     }

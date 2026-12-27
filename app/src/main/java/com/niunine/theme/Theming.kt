@@ -72,6 +72,7 @@ object Theming {
         if (activityCls == null) {
             Kit.log("[theme] 找不到 ${NineTokens.CLS_MAIN_ACTIVITY}（壳可能还没解密），退化为 hook 所有 Activity")
             hookActivityClass(api, Activity::class.java, "theme.anyCreate")
+            decorateRunningActivities()
             return
         }
         Kit.log(
@@ -79,6 +80,60 @@ object Theming {
                 "loader=${activityCls.classLoader?.javaClass?.simpleName}@${System.identityHashCode(activityCls.classLoader)}"
         )
         hookActivityClass(api, activityCls, "theme.mainCreate")
+        // 2.22.0：如果到这里宿主 Activity 已经创建并走完 onResume，上面的
+        // onCreate hook 和 lifecycle 注册都赶不上 —— 主动扫一次已有 Activity 补装饰。
+        decorateRunningActivities()
+    }
+
+    /**
+     * 2.22.0：冷启动兜底 —— **只**把 ActivityLifecycleCallbacks 注册提前到启动最早期。
+     *
+     * 为什么必须单独一步：
+     *  - 重装模块 APK 后（或首次冷启动）后台 boot 线程在首次加载 dex / 装 Guard 上会花
+     *    300~600ms；`Theming.install` 排在 `Guard.install`（首次约 250ms）之后才跑。
+     *  - 宿主 MainActivityNew 往往在这之前就已完成 onCreate/onResume。
+     *    `hookActivityClass` 装在已经执行过的方法上是永远静默的，
+     *    `registerActivityLifecycleCallbacks` 也不会补发已经过去的生命周期回调 ——
+     *    于是这一轮冷启动整页保持原版界面（实测重装后第一次启动必现），
+     *    直到用户再强杀重开才正常。
+     *  - 这里只做注册（纯框架公开 API、零 hook），放在 crashWatchdog 判完开关、
+     *    Guard 安装之前，把时机提前到 Application.onCreate 阶段，
+     *    后续 Activity 的 onActivityCreated/onResumed 就一定能收到。
+     * 幂等：`installLifecycle` 内部有 `lifecycleInstalled` 保护，[install] 再调无害。
+     */
+    fun installLifecycleEarly() {
+        if (Config.safeMode || !Config.enableTheme) return
+        installLifecycle()
+    }
+
+    /**
+     * 2.22.0：安装完成时若宿主 Activity 已经存在（启动竞态），直接补装饰。
+     *
+     * 反射 `ActivityThread.mActivities` 拿当前进程里活着的 Activity —— 仅用于「赶上尾班车」；
+     * 某些 ROM 对 App 进程的 hidden API 限制会挡掉它，失败只记日志，不依赖它。
+     * 主方案仍是 [installLifecycleEarly] 把回调注册提前。
+     */
+    private fun decorateRunningActivities() {
+        runCatching {
+            val at = Class.forName("android.app.ActivityThread")
+            val thread = at.getDeclaredMethod("currentActivityThread").invoke(null) ?: return@runCatching
+            val f = at.getDeclaredField("mActivities")
+            f.isAccessible = true
+            val map = f.get(thread) as? Map<*, *> ?: return@runCatching
+            var n = 0
+            for (rec in map.values) {
+                if (rec == null) continue
+                val af = rec.javaClass.getDeclaredField("activity")
+                af.isAccessible = true
+                val act = af.get(rec) as? Activity ?: continue
+                alive.add(act)
+                main.post { decorate(act) }
+                main.postDelayed({ decorate(act) }, 300)
+                main.postDelayed({ decorate(act) }, 1000)
+                n++
+            }
+            Kit.log("[theme] 扫描现有 Activity：mActivities=${map.size} 已补装饰=$n")
+        }.onFailure { Kit.log("[theme] 扫描现有 Activity 失败: ${it.javaClass.simpleName} ${it.message}") }
     }
 
     /**
@@ -134,7 +189,18 @@ object Theming {
                 }
 
                 override fun onActivityPaused(activity: Activity) {}
-                override fun onActivityStopped(activity: Activity) {}
+                override fun onActivityStopped(activity: Activity) {
+                    // 2.22.1：**主页面**真实展示后被收起（切后台 / 切页）→ 告诉看门狗
+                    // 这次启动是健康的，清掉 boot_pending。否则用户 25 秒内开关两次 App
+                    // 会被误判成「启动崩溃循环」自动进安全模式，整轮主题都不生效 ——
+                    // 表现和「冷启动主题没覆盖上」一模一样（实测 4 次重装里 2 次踩中）。
+                    //
+                    // 只认主 Activity：欢迎页 onStop（闪屏跳主页）不算 —— 否则主页
+                    // 刚创建就崩的循环也会被提前清零，看门狗的保护就丢了。
+                    if (activity.javaClass.name == NineTokens.CLS_MAIN_ACTIVITY) {
+                        Bootstrap.markBootShown()
+                    }
+                }
                 override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
                 override fun onActivityDestroyed(activity: Activity) {
                     alive.remove(activity)
@@ -446,7 +512,9 @@ object Theming {
             )
             attachDock(act)          // 再插玻璃
             watchLayout(act, decor)
-            Canary.attach(act)
+            // 2.22.2：右上角「NiuNine x.x.x ✓ 胶囊…」金丝雀角标已被用户点名去除 ——
+            // 不再由装饰流程挂出（Canary.kt 保留作诊断代码，但默认不显示）。
+            // Canary.attach(act)
             // 装饰后 1.2s 再 dump 一次底栏子树 —— 那时布局、文字、图标都到位了，
             // 打出来的才是「用户真正看到的那一帧」。
             if (Config.diag && dockDumped.put(act, true) == null) {
@@ -1884,6 +1952,44 @@ object Theming {
             return
         }
 
+        // ===== 2.22.3 车库页：保留原版黑色卡片，只去掉白色遮盖 =====
+        //
+        // 2.22.2 把 GarageBgView（深色卡片底图，带圆环装饰）/ TrapezoidView（卡片
+        // 斜切底）也隐藏了，结果原版那张黑色卡片整个消失、页面只剩一片淡蓝 ——
+        // 用户明确要求「别把车库原来的那张黑色卡片也去掉」。
+        // 原版车库卡片本来就是深色的（深灰底 + 斜切下沿 + 车模），白色遮盖来自
+        // 模块自己的通用规则（标题栏被刷白、中性灰被刷白、圆角背景被动过）。
+        // 所以这里不再隐藏任何宿主视图，只是**让它们原样保留**、跳过模块的刷白规则：
+        //   GarageBgView / TrapezoidView / GarageItemView → 不动背景与可见性
+        //   titleLayout（卡片内）→ 不套白底标题栏
+        if (cls.endsWith("GarageBgView") || cls.endsWith("GarageItemView") ||
+            cls.endsWith("TrapezoidView") || idName == "garageBg" ||
+            idName == "garageItemView" || idName == "bottomTrapezoid"
+        ) {
+            if (markOnce(v, "garage-keep")) {
+                val b = v.background
+                val gd = b as? GradientDrawable
+                Kit.log(
+                    "[garage] ${cls} id=$idName vis=${v.visibility} ${v.width}x${v.height}@${v.left},${v.top}" +
+                        " bg=${b?.javaClass?.simpleName}" +
+                        " colors=${gd?.colors?.joinToString(",") { Integer.toHexString(it) }}" +
+                        " solid=${gd?.color?.defaultColor?.let { Integer.toHexString(it) }}" +
+                        " alpha=${b?.alpha} radius=${gd?.cornerRadius}"
+                )
+            }
+            return
+        }
+        if (idName == "titleLayout" &&
+            v.parent?.javaClass?.name?.endsWith("GarageItemView") == true
+        ) {
+            // 卡片顶部标题区保持宿主原始样式（不套白色标题栏）
+            if (markOnce(v, "garage-title")) {
+                val b = v.background
+                Kit.log("[garage] titleLayout bg=${b?.javaClass?.simpleName} vis=${v.visibility}")
+            }
+            return
+        }
+
         // 2) 通用标题栏：九号的标题栏是白底、无阴影，与内容同色（靠 1dp 细分隔线断开）。
         //    小牛的标题栏底色是 #F2F4F7，跟内容一样灰 —— 这就是「子页面没变化」的主因。
         if (cls.endsWith("BaseTitleBarV2") ||
@@ -2757,11 +2863,13 @@ object Theming {
     private fun startHeadPoll() {
         if (headPolling) return
         headPolling = true
+        Kit.log("[poll] 启动")
         val h = Handler(Looper.getMainLooper())
         val tick = object : Runnable {
             override fun run() {
                 val blk = vNineHead?.get()
                 if (blk == null || blk.parent == null) {
+                    Kit.log("[poll] 停止 blk=${blk != null} parent=${blk?.parent != null}")
                     headPolling = false
                     return
                 }
@@ -2920,6 +3028,7 @@ object Theming {
                 lp.rightMargin = dp(11f, ctx).toInt()
                 container.addView(cards, 0, lp)
                 vRideCards = java.lang.ref.WeakReference(cards)
+                mapMovePending = false
                 cards.onCastClick { forwardCastClick() }
                 Kit.log("[cards] 两栏卡已插入")
             }
@@ -2950,6 +3059,7 @@ object Theming {
 
     /** 已经排了一次「搬家」到下一拍，避免 walk 跑几遍就排几个 post。 */
     private var mapMovePending = false
+    private var mapMovePendingAt = 0L
 
     /** 地图搬家之后抖尺寸的时刻（ms）。两拍：一拍可能赶在高德还没建好实例的时候。 */
     private val MAP_NUDGE_MS = longArrayOf(700L, 2500L)
@@ -3031,13 +3141,33 @@ object Theming {
      *  3. 空壳（`niuStateMapLayout`）GONE 掉，否则它会以 1120px 在 y=1104 留一块白；
      *  4. 宿主会在没有定位数据时把地图卡按回 GONE，搬完要**一直**拉回 VISIBLE。
      */
+    private var lastMapDbgAt = 0L
+    private fun mapDbg(msg: String) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastMapDbgAt < 800L) return
+        lastMapDbgAt = now
+        Kit.log("[map] $msg")
+    }
+
     private fun reparentMapIntoCard(shell: View) {
-        val cards = vRideCards?.get() ?: return
+        val cards = vRideCards?.get()
+        if (cards == null) { mapDbg("跳过：cards=null"); return }
+        // 2.22.4：同进程重建 Activity 时，vRideCards 里可能还挂着上一个 Activity 的卡片
+        // （旧 decor 还没被 GC，WeakReference 取得到），而它已经不在窗口上。
+        // 不拦住的话会把新地图搬到旧 box 里：旧 box 的 post 永远不执行，还会把
+        // mapMovePending 永久卡成 true —— 之后整页地图再也搬不进小卡（原版地图铺满屏）。
+        if (cards.context !== shell.context) { mapDbg("跳过：cards 属于旧 Activity"); return }
+        if (!cards.isAttachedToWindow) { mapDbg("跳过：cards 未挂载"); return }
         val box = cards.mapBox
+        if (!box.isAttachedToWindow) { mapDbg("跳过：box 未挂载"); return }
         // 本体优先按 id 找 `car_map`；找不到说明**已经搬走了**（宿主那边只剩空壳），
         // 这时以 box 里现成的那张 TextureView 为准。
         val inBox = vMapBody?.get()?.takeIf { it.parent === box } ?: textureChildOf(box)
-        val real = findMapBody(shell) ?: inBox ?: return
+        val real = findMapBody(shell) ?: inBox
+        if (real == null) {
+            mapDbg("跳过：real=null shell=${shell.javaClass.simpleName} shellKids=${(shell as? ViewGroup)?.childCount} boxW=${box.width} pending=$mapMovePending")
+            return
+        }
         vMapBody = java.lang.ref.WeakReference(real)
 
         if (real.parent === box) {
@@ -3048,13 +3178,16 @@ object Theming {
         }
         // 卡片刚插进去还没 layout，宽是 0。这时候搬过去尺寸算不出来，
         // 直接返回，交给 post / 轮询重试。
-        if (box.width <= 0) return
-        if (mapMovePending) return
+        if (box.width <= 0) { mapDbg("跳过：boxW=0 real=${real.javaClass.simpleName}"); return }
+        val nowMs = android.os.SystemClock.uptimeMillis()
+        if (mapMovePending && nowMs - mapMovePendingAt < 800L) return
+        mapMovePending = false
 
         // **不能在这里同步摘子级**：本函数是在 [walk] 遍历过程中被调到的，
         // 而 `real` 的爹正是正在被遍历的那个 ViewGroup。摘一个子级 = 在别人的
         // 迭代里改集合。排到下一拍做，`post` 跑完 layout 之后执行。
         mapMovePending = true
+        mapMovePendingAt = nowMs
         box.post {
             mapMovePending = false
             runCatching { doMoveMap(real, shell, box) }
@@ -3063,6 +3196,7 @@ object Theming {
 
     /** 真正执行搬家（只在 `post` 之后跑，此时不在任何遍历/布局中间）。 */
     private fun doMoveMap(real: View, shell: View, box: FrameLayout) {
+        Kit.log("[map] doMoveMap 开始 realParent=${real.parent?.javaClass?.simpleName} boxW=${box.width}")
         if (real.parent === box) return
         if (box.width <= 0) return
 

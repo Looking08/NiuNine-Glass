@@ -1,3 +1,5 @@
+**⬇️ 下载 APK：[NiuNineGlass-2.22.4.apk](https://github.com/Looking08/NiuNine-Glass/releases/download/v2.22.4/NiuNineGlass-2.22.4.apk)（[全部发行版](https://github.com/Looking08/NiuNine-Glass/releases)）**
+
 # NiuNine Glass
 
 > 把小牛电动（`com.niu.cloud`）的界面还原成九号出行（`cn.ninebot.ninebot`）的视觉语言，

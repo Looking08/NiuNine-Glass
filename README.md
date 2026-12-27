@@ -10,7 +10,7 @@
 | 实测宿主 | 小牛电动 **5.22.2**（`com.niu.cloud`，网易易盾加固）· PJZ110 · Android 16（API 36） |
 | 支持系统 | **Android 14+**（实测 Android 16 / API 36；使用 AGSL 液态玻璃，失败自动回退） |
 | 框架 | LSPosed（Modern API 102 / 经典 Xposed API 82 均可） |
-| 注入方式 | 仅在宿主进程内改视图与主题，**零 native 注入、零 .so** |
+| 注入方式 | LSPosed 模块，仅在宿主进程内改视图与主题；另带一个只用于防强杀的守卫库 `libniuguard.so`（arm64，不碰宿主业务逻辑） |
 
 ---
 
@@ -82,7 +82,14 @@ DockGlassView      外层悬浮玻璃胶囊（真背景采样 + AGSL 折射/色�
 
 ### 4. 稳定性与易盾加固适配
 
-- 不做 native hook、不改 dex，只在框架层拦截「检测通过后要做的动作」（`killProcess` / `exit`）。
+加固环境下的思路是「**不找检测器，只掐后果**」：不做针对易盾的逆向、不改 dex，只拦截「检测通过后进程准备退出」的几条路径。
+
+- **Java 层**：拦截 `Process.killProcess` / `Runtime.exit` / `System.exit` 等退出调用并记录调用栈。
+- **native 层**（`libniuguard.so`，仅 arm64-v8a，从模块 APK 解到宿主 `code_cache` 后加载）：
+  - xhook 替换 libc `exit` / `_exit` / `abort` 的 PLT 入口；
+  - seccomp（TSYNC 全线程）拒绝 `exit_group` / `exit` syscall 兜底；
+  - SIGILL 处理器越过 bionic `_exit` 的 `udf` 指令（最多 64 次，超过就交回系统正常退出防跑飞）；
+  - 仅拦截退出路径，**不 hook 易盾自身与宿主业务**。
 - **异常启动看门狗**：连续两次启动活不过 25 秒自动进安全模式；安全模式下存活 25 秒后计数清零自动恢复。
 - 每层都有独立开关与静默降级，任何一层失败都不会让宿主 App 不可用。
 - 崩溃看门狗 + 模块自身 `UncaughtExceptionHandler`。
@@ -97,6 +104,7 @@ DockGlassView      外层悬浮玻璃胶囊（真背景采样 + AGSL 折射/色�
 | **LSPosed** | Zygisk 版 LSPosed（支持 Modern API 102 或经典 API 82 均可）；需要开启 Zygisk |
 | **宿主 App** | 小牛电动 `com.niu.cloud`，实测版本 **5.22.2**（5.19+ 大致可用，不同版本类名/结构变化可能导致部分规则失效） |
 | **Android 版本** | 模块目前支持 **Android 14+**（实测 Android 16 / API 36） |
+| **CPU 架构** | arm64-v8a（native 守卫库只打 arm64；其它架构上守卫能力不可用，主题层仍然生效） |
 | **流体云系统** | 「官方流体云」仅 OPPO / ColorOS 系统可用；小米等其它系统请使用「模块流体云」 |
 | **作用域** | **只勾选「小牛电动」（`com.niu.cloud`）**，不要勾系统框架 |
 | **隐藏 Root（可选）** | 建议配 Shamiko 或 DenyList 隐藏 root/框架痕迹，减少加固检测带来的闪退概率 |
@@ -224,7 +232,7 @@ gradle :app:assembleRelease
 **开发入口**：`Bootstrap.kt`（流程）→ `Theming.kt`（主题）→ `DockController.kt`（Dock）。
 改完用 Android Studio 或 `gradle :app:assembleRelease` 编译（见上文「构建」），安装后重开小牛生效；调试用 `adb logcat -s NiuNine`。
 
-**提交 PR 前请确认**：不引入 native 注入、不发未知网络请求、不收集用户数据、不碰宿主业务逻辑（只改 UI 与通知）。
+**提交 PR 前请确认**：不发未知网络请求、不收集用户数据、不碰宿主业务逻辑（只改 UI 与通知）；涉及 native 改动（如 `libniuguard`）请在 PR 里说明理由与影响面。
 
 ---
 

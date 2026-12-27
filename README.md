@@ -6,7 +6,7 @@
 
 | 项目 | 当前状态 |
 |---|---|
-| 模块版本 | **v2.21.7**（versionCode 34） |
+| 模块版本 | **v2.21.8**（versionCode 35） |
 | 实测宿主 | 小牛电动 **5.22.2**（`com.niu.cloud`，网易易盾加固）· PJZ110 · Android 16（API 36） |
 | 支持系统 | **Android 14+**（实测 Android 16 / API 36；使用 AGSL 液态玻璃，失败自动回退） |
 | 框架 | LSPosed（Modern API 102 / 经典 Xposed API 82 均可） |
@@ -35,7 +35,7 @@
 
 ---
 
-## 功能一览（v2.21.7）
+## 功能一览（v2.21.8）
 
 ### 1. 主题层：九号出行视觉
 
@@ -115,7 +115,7 @@ DockGlassView      外层悬浮玻璃胶囊（真背景采样 + AGSL 折射/色�
 
 ## 安装与使用
 
-1. 安装 `release/NiuNineGlass-2.21.7.apk`（或自行构建，见文末「构建」）。
+1. 安装 `release/NiuNineGlass-2.21.8.apk`（或自行构建，见文末「构建」）。
 2. 打开 **LSPosed 管理器 → 模块 → 启用 NiuNine Glass**。
 3. 在模块的「作用域」里只勾选 **小牛电动（`com.niu.cloud`）**。
 4. （建议）配置 Shamiko / DenyList 隐藏 root 痕迹。

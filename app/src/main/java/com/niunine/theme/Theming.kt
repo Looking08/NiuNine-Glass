@@ -1845,7 +1845,21 @@ object Theming {
 
         // 车况根容器：透明，让页面白底透上来（必须先于卡片规则）
         if (cls.endsWith("CarInfoAndStateLayout")) {
-            if (markOnce(v, "clear")) v.setBackgroundColor(Color.TRANSPARENT)
+            // ===== 2.21.8 蓝色大图遮罩根因 =====
+            //
+            // 这层的背景是宿主自己的品牌淡蓝渐变 GradientDrawable（2668px 高，
+            // 也就是整块「大数字+车模」区域）。2.10.0 起我们用 markOnce 只在第一次
+            // 把它刷成透明，以为万事大吉。但宿主在**切页回来 / 数据刷新 / 下拉刷新**
+            // 时会把这个 background 重新 set 回那块蓝渐变 —— markOnce 已经消费过，
+            // 不会再清；而这一层的 translationZ 被我们抬到 6dp（为了功能卡压过车模），
+            // 于是整块蓝渐变直接把标题栏、大数字、车模、地图卡全盖住，
+            // 表现为「一大张蓝色图片遮住大半个页面」（实测 12:52 / 12:58 复现）。
+            //
+            // 修法：不再依赖一次性的 markOnce，改为**每帧纠偏**（见
+            // [enforceVehicleLayers] 里的 vCarInfo）＋这里每次走到都清一次；
+            // 用 background = null 而不是透明色：既彻底不画，也不留 outline。
+            vCarInfo = java.lang.ref.WeakReference(v)
+            if (v.background != null) runCatching { v.background = null }
             // 九号版式「数据在上 / 车模居中 / 功能入口在下」需要更多纵向空间：
             // 原来的 1884px 装不下下移后的功能卡（480dp + 122dp = 2408px），加到 667dp。
             // 它是 FrameLayout 里靠 margin 独立定位的一层，改高度不会推动下面任何东西。
@@ -2253,7 +2267,7 @@ object Theming {
             // 改对了之后条件不成立，也不会每帧都写背景引发无谓重绘。
             root.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
                 override fun onPreDraw(): Boolean {
-                    runCatching { enforceVehicleLayers() }
+                    runCatching { enforceVehicleLayers(root) }
                     // 临时诊断（flags: probe=1）：把「落在顶部 200px 内、且可见」的
                     // View 连同背景类型打进日志 —— 用来找那层盖住状态栏的淡蓝是谁画的。
                     if (Flags.on("probe")) {
@@ -2267,6 +2281,24 @@ object Theming {
                 }
             })
         }.onFailure { Kit.log("[theme] watchLayout 失败", it) }
+    }
+
+    /** 车况页的 CarInfoAndStateLayout：宿主会把品牌蓝渐变重新 set 回来（2.21.8）。 */
+    private var vCarInfo: java.lang.ref.WeakReference<View>? = null
+
+    /** 兜底扫描的节流时间戳（仅当 vCarInfo 失效时每秒扫一次）。 */
+    private var lastCarInfoScan = 0L
+
+    /** 按类名在窗口树里找当前的车况内容容器（仅供 [enforceVehicleLayers] 兜底）。 */
+    private fun findCarInfo(v: View): View? {
+        if (v.javaClass.name.endsWith("CarInfoAndStateLayout")) return v
+        if (v is ViewGroup) {
+            for (i in 0 until v.childCount) {
+                val c = v.getChildAt(i) ?: continue
+                findCarInfo(c)?.let { return it }
+            }
+        }
+        return null
     }
 
     /** 标题栏、顶部氛围层、页面根的弱引用 —— 见 [enforceVehicleLayers]。 */
@@ -2444,7 +2476,14 @@ object Theming {
                 if (bg != null) {
                     sb.append(" bg=").append(bg.javaClass.simpleName)
                     if (bg is ColorDrawable) sb.append('(').append(String.format("%08X", bg.color)).append(')')
+                    if (bg is android.graphics.drawable.GradientDrawable) {
+                        val cs = bg.colors
+                        sb.append(" colors=")
+                        if (cs != null) sb.append(cs.joinToString(",") { String.format("%08X", it) }) else sb.append("null")
+                        sb.append(" alpha=").append(bg.alpha).append(" orient=").append(bg.orientation)
+                    }
                 }
+                if (v.translationZ != 0f) sb.append(" tz=").append(v.translationZ)
                 if (v.visibility != View.VISIBLE) sb.append(" vis=").append(v.visibility)
                 sb.append('\n')
             }
@@ -2459,7 +2498,7 @@ object Theming {
      *
      * 只处理车况页，其它页面的标题栏本来就该是宿主自己的颜色。
      */
-    private fun enforceVehicleLayers() {
+    private fun enforceVehicleLayers(root: View? = null) {
         if (!Config.vehicleUi || Flags.on("novehicle")) return
         vTitleBar?.get()?.let { v ->
             // 宿主的滚动逻辑会把标题栏刷回自己的实色（#F2F6FD 一档）。
@@ -2476,6 +2515,27 @@ object Theming {
         }
         // 滚动时才淡入的那层品牌淡蓝（标题栏的子 View），同样每帧压掉
         vTitleBarBg?.get()?.let { if (it.background != null) runCatching { it.background = null } }
+        // 2.21.8：宿主在切页回来 / 刷新数据时会把 CarInfoAndStateLayout 的背景
+        // 重新设回品牌蓝渐变；这层 z=6dp 会把它底下的整页内容全盖住。
+        // 每帧检查，一旦被设回来立刻清掉（正常时 background 为 null，零开销）。
+        //
+        // 兜底：若切页导致车况页整棵重建、旧引用已 detach 而 vCarInfo 还是旧实例，
+        // 这里（每秒最多一次）从当前窗口树里重新捞一次新实例 —— 只靠 OnGlobalLayout
+        // 的 walk 更新引用的话，400ms 防抖可能把重建那次布局跳过，蓝渐变就会一直
+        // 挂着直到用户再滑一下（离开顶部后被别的绘制盖住）。
+        var ci = vCarInfo?.get()
+        if (root != null && (ci == null || !ci.isAttachedToWindow)) {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - lastCarInfoScan > 1000L) {
+                lastCarInfoScan = now
+                val found = runCatching { findCarInfo(root) }.getOrNull()
+                if (found != null) {
+                    ci = found
+                    vCarInfo = java.lang.ref.WeakReference(found)
+                }
+            }
+        }
+        if (ci != null && ci.background != null) runCatching { ci.background = null }
         vTopBg?.get()?.let { v ->
             if (v.visibility != View.INVISIBLE) runCatching { v.visibility = View.INVISIBLE }
         }

@@ -19,8 +19,8 @@ android {
         applicationId = "com.niunine.theme"
         minSdk = 29
         targetSdk = 36
-        versionCode = 34
-        versionName = "2.21.7"
+        versionCode = 35
+        versionName = "2.21.8"
     }
 
     /*

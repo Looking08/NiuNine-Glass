@@ -117,7 +117,7 @@
             android:exported="false"
             android:label="@string/app_name" />
 
-        <!-- 2.21.0：流体云二级页下的两个三级设置页 -->
+        <!-- 2.21.0：流体云二级页下的两个三级设置页；2.24.0 加小米超级岛页 -->
         <activity
             android:name=".ui.FluidModuleActivity"
             android:exported="false"
@@ -125,6 +125,11 @@
 
         <activity
             android:name=".ui.FluidOfficialActivity"
+            android:exported="false"
+            android:label="@string/app_name" />
+
+        <activity
+            android:name=".ui.FluidIslandActivity"
             android:exported="false"
             android:label="@string/app_name" />
 

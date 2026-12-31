@@ -77,7 +77,7 @@ object FcLocal {
      */
     private const val CHANNEL_ID = "niu_fc_live_v4"
 
-    private const val NOTIF_ID = 20250816
+    internal const val NOTIF_ID = 20250816
 
     /** 模块 App 自己的小账本：上次成功投递的时刻 / 上次处理过的事件 / 最近一次状态。 */
     private const val PREFS = "fc_state"
@@ -155,7 +155,11 @@ object FcLocal {
             nm(ctx).notify(NOTIF_ID, build(ctx, st))
             sp.edit()
                 .putLong(K_LAST_POST, now)
-                .putString(K_LAST_STATUS, "${st.battery ?: -1}|${st.charging}|${st.rangeKm ?: -1}|${st.minutes ?: -1}|${st.at}|$now")
+                .putString(
+                    K_LAST_STATUS,
+                    "${st.battery ?: -1}|${st.charging}|${st.rangeKm ?: -1}|${st.minutes ?: -1}|" +
+                        "${st.at}|$now|${st.powerW ?: -1}|${st.powerAt}"
+                )
                 .apply()
             // 提醒看门狗把闹钟续上：即使之后宿主广播被 ColorOS 拦/进程被回收，
             // 闹钟到点也能把模块叫醒、主动向宿主对齐一次状态（见 FcWatchdog）
@@ -191,6 +195,16 @@ object FcLocal {
         }.onFailure {
             Log.w(TAG, "撤下失败：${it.message}", it)
         }
+    }
+
+    /**
+     * 只撤掉这条 Live Update 卡片，**不**动落盘的 last_status。
+     *
+     * 2.24.0：同一个充电状态现在可能由「小米超级岛」那条通知来显示（见 [FcRoute]），
+     * 切换通道时把另一条撤掉即可；落盘状态由真正发送的那一方负责写。
+     */
+    fun dismissCard(ctx: Context) {
+        runCatching { nm(ctx).cancel(NOTIF_ID) }
     }
 
     // ---------------------------------------------------------------- 诊断
@@ -288,7 +302,7 @@ object FcLocal {
 
         val b = Notification.Builder(ctx, CHANNEL_ID)
             .setSmallIcon(Icon.createWithBitmap(boltIcon()))
-            .setContentTitle("流体云测试 · 正在充电")
+            .setContentTitle("流体云测试 · 正在充电 · 320W")
             .setContentText("续航 45km · 约 1h20m 充满")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -465,7 +479,7 @@ object FcLocal {
 
         if (m.getNotificationChannel(CHANNEL_ID) != null) return
         val ch = NotificationChannel(CHANNEL_ID, "充电流体云", NotificationManager.IMPORTANCE_HIGH)
-        ch.description = "充电时在状态栏与流体云上显示电量、续航和充满时间"
+        ch.description = "充电时在状态栏与流体云上显示电量、续航、充满时间和充电功率"
         ch.setSound(null, null)
         ch.enableVibration(false)
         ch.setShowBadge(false)
@@ -489,7 +503,7 @@ object FcLocal {
      * 拿不到启动 Intent（比如小牛被卸载）时才退回本模块设置页 ——
      * 总比点了没反应强，至少让用户知道机器上还有这么个东西。
      */
-    private fun launchIntent(ctx: Context): PendingIntent? = runCatching {
+    internal fun launchIntent(ctx: Context): PendingIntent? = runCatching {
         val host = HOST_PKG
         val pm = ctx.packageManager
         val i = pm.getLaunchIntentForPackage(host)

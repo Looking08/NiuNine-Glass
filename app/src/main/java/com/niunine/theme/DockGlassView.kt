@@ -1,592 +1,368 @@
 package com.niunine.theme
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapShader
+import android.graphics.BlendMode
 import android.graphics.Canvas
-import android.graphics.Matrix
+import android.graphics.ColorFilter
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RectF
+import android.graphics.RecordingCanvas
+import android.graphics.Rect
+import android.graphics.RenderEffect
+import android.graphics.RenderNode
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
-import android.os.SystemClock
 import android.view.View
-import android.view.ViewTreeObserver
+import android.view.ViewGroup
 import java.lang.ref.WeakReference
 
 /**
- * 液态玻璃 Dock —— 悬浮在底栏背后的一块真玻璃。
+ * AGSL 源码 —— 与参考模块 `mmliquidglass`（KernelSU 液态玻璃栈的移植）逐字一致。
+ */
+internal object DockAgsl {
+
+    /** 圆角矩形 SDF + 法线（Kyant0 风格，Apache-2.0）。 */
+    const val SDF = """
+float radiusAt(float2 coord, float4 radii) {
+    if (coord.x >= 0.0) {
+        if (coord.y <= 0.0) return radii.y; else return radii.z;
+    } else {
+        if (coord.y <= 0.0) return radii.x; else return radii.w;
+    }
+}
+float sdRoundedRect(float2 coord, float2 halfSize, float radius) {
+    float2 cornerCoord = abs(coord) - (halfSize - float2(radius));
+    float outside = length(max(cornerCoord, 0.0)) - radius;
+    float inside = min(max(cornerCoord.x, cornerCoord.y), 0.0);
+    return outside + inside;
+}
+float2 gradSdRoundedRect(float2 coord, float2 halfSize, float radius) {
+    float2 cornerCoord = abs(coord) - (halfSize - float2(radius));
+    if (cornerCoord.x >= 0.0 || cornerCoord.y >= 0.0) {
+        return sign(coord) * normalize(max(cornerCoord, 0.0));
+    } else {
+        float gradX = step(cornerCoord.y, cornerCoord.x);
+        return sign(coord) * float2(gradX, 1.0 - gradX);
+    }
+}
+"""
+
+    /** 底栏玻璃：只有靠近边缘 `refractionHeight` 的一圈才弯折，中间直通。 */
+    const val LENS = """
+uniform shader content;
+uniform float2 size;
+uniform float2 offset;
+uniform float4 cornerRadii;
+uniform float refractionHeight;
+uniform float refractionAmount;
+uniform float depthEffect;
+$SDF
+float circleMap(float x) { return 1.0 - sqrt(1.0 - x * x); }
+half4 main(float2 coord) {
+    float2 halfSize = size * 0.5;
+    float2 centeredCoord = (coord + offset) - halfSize;
+    float radius = radiusAt(coord, cornerRadii);
+    float sd = sdRoundedRect(centeredCoord, halfSize, radius);
+    if (-sd >= refractionHeight) { return content.eval(coord); }
+    sd = min(sd, 0.0);
+    float d = circleMap(1.0 - -sd / refractionHeight) * refractionAmount;
+    float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
+    float2 grad = normalize(gradSdRoundedRect(centeredCoord, halfSize,
+            gradRadius) + depthEffect * normalize(centeredCoord));
+    float2 refractedCoord = coord + d * grad;
+    return content.eval(refractedCoord);
+}
+"""
+
+    /** 按压高光：跟随子胶囊的径向 bloom（Plus 叠加）。 */
+    const val HIGHLIGHT = """
+uniform float2 size;
+uniform float alpha;
+uniform float radius;
+uniform float2 position;
+half4 main(float2 coord) {
+    float dist = distance(coord, position);
+    float intensity = smoothstep(radius, radius * 0.5, dist);
+    half a = half(alpha * intensity);
+    return half4(a, a, a, a);
+}
+"""
+
+    /** 子胶囊被按住时的透镜：7 次采样色散。 */
+    const val DROPLET_LENS = """
+uniform shader content;
+uniform float2 size;
+uniform float2 offset;
+uniform float4 cornerRadii;
+uniform float refractionHeight;
+uniform float refractionAmount;
+uniform float depthEffect;
+uniform float chromaticAberration;
+$SDF
+float circleMap(float x) { return 1.0 - sqrt(1.0 - x * x); }
+half4 main(float2 coord) {
+    float2 halfSize = size * 0.5;
+    float2 centeredCoord = (coord + offset) - halfSize;
+    float radius = radiusAt(coord, cornerRadii);
+    float sd = sdRoundedRect(centeredCoord, halfSize, radius);
+    if (-sd >= refractionHeight) { return content.eval(coord); }
+    sd = min(sd, 0.0);
+    float d = circleMap(1.0 - -sd / refractionHeight) * refractionAmount;
+    float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
+    float2 grad = normalize(gradSdRoundedRect(centeredCoord, halfSize,
+            gradRadius) + depthEffect * normalize(centeredCoord));
+    float2 refractedCoord = coord + d * grad;
+    float dispersionIntensity = chromaticAberration
+            * ((centeredCoord.x * centeredCoord.y) / (halfSize.x * halfSize.y));
+    float2 dispersedCoord = d * grad * dispersionIntensity;
+    half4 color = half4(0.0);
+    half4 red = content.eval(refractedCoord + dispersedCoord);
+    color.r += red.r / 3.5; color.a += red.a / 7.0;
+    half4 orange = content.eval(refractedCoord + dispersedCoord * (2.0 / 3.0));
+    color.r += orange.r / 3.5; color.g += orange.g / 7.0; color.a += orange.a / 7.0;
+    half4 yellow = content.eval(refractedCoord + dispersedCoord * (1.0 / 3.0));
+    color.r += yellow.r / 3.5; color.g += yellow.g / 3.5; color.a += yellow.a / 7.0;
+    half4 green = content.eval(refractedCoord);
+    color.g += green.g / 3.5; color.a += green.a / 7.0;
+    half4 cyan = content.eval(refractedCoord - dispersedCoord * (1.0 / 3.0));
+    color.g += cyan.g / 3.5; color.b += cyan.b / 3.0; color.a += cyan.a / 7.0;
+    half4 blue = content.eval(refractedCoord - dispersedCoord * (2.0 / 3.0));
+    color.b += blue.b / 3.0; color.a += blue.a / 7.0;
+    half4 purple = content.eval(refractedCoord - dispersedCoord);
+    color.r += purple.r / 7.0; color.b += purple.b / 3.0; color.a += purple.a / 7.0;
+    return color;
+}
+"""
+
+    /** 子胶囊内阴影：从边缘向内平滑衰减弧面阴影。 */
+    const val INNER_SHADOW = """
+uniform float2 size;
+uniform float radius;
+uniform float blur;
+uniform float alpha;
+$SDF
+half4 main(float2 coord) {
+    float2 halfSize = size * 0.5;
+    float sd = sdRoundedRect(coord - halfSize, halfSize, radius);
+    float t = 1.0 - smoothstep(0.0, blur, -sd);
+    half a = half(alpha * t * t);
+    return half4(0.0, 0.0, 0.0, a);
+}
+"""
+}
+
+/**
+ * 把「页面内容」按屏幕坐标录进一个 [RecordingCanvas]。
  *
- * 它不是底栏的父容器，而是插在底栏下面一层的兄弟 View：
- * 底栏本体被刷成完全透明（连续刷，防止宿主改回去），我们只在它背后画玻璃。
+ * 与参考实现 `LiquidGlassPanel.drawGlass` 一致：内容容器是 ViewPager 之类的
+ * ViewGroup 时逐个可见孩子按其屏幕位置画（横滑中途两边都有内容，只画「当前页」
+ * 另一半会变黑）；拿不到可见孩子就退化为直接画内容容器本身。
  *
- * ===== 2.18.0：推翻重构 =====
+ * 节点坐标：`(0,0)` 对应屏幕上的 `(originX, originY)`，尺寸 `nw × nh`。
+ */
+internal object DockBackdrop {
+
+    fun record(rc: RecordingCanvas, content: View, originX: Int, originY: Int, nw: Int, nh: Int) {
+        val visible = Rect()
+        val src = IntArray(2)
+        var drewAny = false
+        if (content is ViewGroup) {
+            for (i in 0 until content.childCount) {
+                val page = content.getChildAt(i) ?: continue
+                if (page.visibility != View.VISIBLE) continue
+                val vis = runCatching { page.getGlobalVisibleRect(visible) }.getOrDefault(false)
+                if (!vis || visible.isEmpty) continue
+                if (!ViewGeom.unscaledScreenPos(page, src)) continue
+                val dx = src[0] - originX
+                val dy = src[1] - originY
+                val save = rc.save()
+                rc.translate(dx.toFloat(), dy.toFloat())
+                rc.clipRect(
+                    (-dx).toFloat(), (-dy).toFloat(),
+                    (-dx + nw).toFloat(), (-dy + nh).toFloat()
+                )
+                page.draw(rc)
+                rc.restoreToCount(save)
+                drewAny = true
+            }
+        }
+        if (!drewAny) {
+            if (!ViewGeom.unscaledScreenPos(content, src)) return
+            val save = rc.save()
+            rc.translate((src[0] - originX).toFloat(), (src[1] - originY).toFloat())
+            content.draw(rc)
+            rc.restoreToCount(save)
+        }
+    }
+}
+
+/**
+ * 液态玻璃 Dock 的外层玻璃 —— 对照参考模块 `mmliquidglass` 的 `LiquidGlassPanel` 重写。
  *
- * 上一版的 onDraw 是六步叠加：氛围光 → 12 层手工投影 → 白面打底 → 采样/模糊 →
- * AGSL → 两条描边。浅色页面上这套的组合结果就是用户说的三句话：
- *
- * > 「底栏和子胶囊都不是液态的，底部的阴影也是异常，还有一条横线挡住」
- *
- * 逐条对账：
- *
- * | 现象 | 真正的来源 |
- * |---|---|
- * | 一条横线 | 12 层投影每层 top 不同，在胶囊上沿叠出一条连续灰带；再加上「上缘近实白」的描边 |
- * | 底部阴影异常 | 同上 + 氛围光（彩色径向渐变），两端叠出脏绿/脏蓝块 |
- * | 不是液态 | AGSL 只作用在采样位图上、并被 tint / 描边 / 打底色层层盖住，折射看不出来 |
- *
- * 现在 onDraw 只剩两件事：**采样**（拿真背景）和 **一次着色器**（形状 + 阴影 +
- * 折射 + 色散 + 高光全在里面算完）。见 [GlassShader.SURFACE]。
- * 任何「再叠一层会更好看」的念头都要先过一遍这条：**浅色背景上，叠加 = 变脏**。
- *
- * ===== 三档降级（运行时选）=====
+ * ===== 2.27.0：从「CPU 抓帧位图 + 单个大 AGSL」换成 KernelSU 式的 RenderNode 效果栈 =====
  *
  * ```
- *   LIQUID  API 33+  RuntimeShader(AGSL)：真背景采样 + 折射 + 色散 + 内缘高光
- *   BLUR    API 31–32 金字塔模糊位图铺满胶囊 + 一条极淡内缘
- *   FROST   API 29–30 低分辨率采样上采样（廉价磨砂）+ 极淡内缘
+ *  饱和 1.5（ColorMatrix）→ 模糊 4dp → 圆角矩形 SDF 透镜（24dp 折射带）
+ *  上面再叠：40% 容器色 wash + 1dp 高光描边 + 按压白 wash 6% / 径向 bloom 12%（Plus）
  * ```
  *
- * 降级档做不到折射（那需要着色器），但至少**形状和阴影仍然来自同一个 SDF**，
- * 不会有台阶和横线 —— 丑得干净，比漂亮地脏着好。
+ * 与旧实现的关键差别：
+ *  - **不再** 在 UI 线程把整页画进软件 Bitmap 再金字塔模糊（滚动时 8~14ms/帧的来源）；
+ *    改成把页面内容录进 [RenderNode]，模糊 / 饱和 / 折射全交给 GPU 的 [RenderEffect] 链。
+ *  - 透镜只作用在**边缘 24dp 带**（`refractionHeight = 24dp`，位移 `-24dp`），
+ *    中间直通，只有近边缘的背景发生弯折 —— 这就是「真玻璃」和「整块放大」的区别。
+ *  - 形状、wash、描边全部与参考实现同参数：`0x66F2F2F7 / 0x662C2C2E`、
+ *    描边 `0x2EFFFFFF / 0x1FFFFFFF`、1dp。
+ *
+ * API < 33（没有 RuntimeShader）或着色器编译失败时自动降级为半透明实体胶囊 + 描边。
+ * View 自身比胶囊四周大 [NineTokens.DOCK_SHADOW_PAD_DP]（投影余量），胶囊画在内部。
  */
 class DockGlassView(context: Context) : View(context) {
 
-    private enum class Tier { LIQUID, BLUR, FROST }
+    private companion object {
+        /** KernelSU: lens(refractionHeight = 24.dp, refractionAmount = 24.dp)。 */
+        const val REFRACTION_DP = 24f
+        /** KernelSU: blur(4.dp, 4.dp)。 */
+        const val BLUR_DP = 4f
+        /** KernelSU: vibrancy() → colorControls(saturation = 1.5f)。 */
+        const val SATURATION = 1.5f
+    }
 
     private var barRef: WeakReference<View>? = null
     private var contentProvider: (() -> View?)? = null
 
-    /**
-     * 采样倍率（2.21.4）。
-     *
-     * 2.21.3 统一用 0.12（199×81）：抓帧快，但静止时也停在 0.12 —— 7 成背景透出来时
-     * 每个采样点就是 8 个设备像素，双线性也救不回块状马赛克。
-     *
-     * 现在分两档：
-     * - 滚动/交互中：0.20（约 330 宽），抓一帧 1~2ms，动起来时够用；
-     * - 停稳 140ms 后：0.45（约 680 宽），重新抓一张清晰的，之后一直用它显示。
-     * 滚动停下 160ms 再触发高清重抓 + 透镜条带预抓（[settleRunnable]）。
-     */
-    private val SAMPLE_SCROLL = 0.16f
-    private val SAMPLE_IDLE = 0.45f
+    private val density = resources.displayMetrics.density
+    private val padView = Math.round(NineTokens.DOCK_SHADOW_PAD_DP * density)
+    /** 透镜采样要越出胶囊一圈：节点四周各扩 24dp。 */
+    private val mPad = Math.round(REFRACTION_DP * density)
+    private val blurPx = BLUR_DP * density
 
-    /** 距最后一次滚动/布局/切页不足这个时间算「正在动」，用低档采样。 */
-    private val MOVING_GAP_MS = 140L
+    // ---- 渲染资源 ----
+    private var supported = Build.VERSION.SDK_INT >= 33
+    private var lensShader: RuntimeShader? = null
+    private var highlightShader: RuntimeShader? = null
+    private var saturate: RenderEffect? = null
+    private val node = RenderNode("niuGlass")
+    /** 子胶囊组合背景时复用同一套材质，单独一份 display list。 */
+    private val embeddedNode = RenderNode("niuGlassEmbedded")
+    private var chain: RenderEffect? = null
+    private var chainW = 0
+    private var chainH = 0
+    private var logged = false
+    private var failureLogged = false
 
-    /** 两次重抓之间的最小间隔（2.21.3）。14ms：120Hz 约 60fps 背景刷新。 */
-    private val CAPTURE_MIN_GAP_MS = 14L
+    private val surfacePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val washPlus = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bloomPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    /**
-     * 重内容（X5 WebView）滚动时多抓的上方剩余行程（dp），供 [shiftByScroll] 平移用。
-     *
-     * 实测加行程会把整页软件重画从 ~20ms 拉到 30~56ms；而且向上多抓的内容只对
-     * 「反向滑动」有用，对「手指上滑、内容上移」的主方向毫无帮助（缺的是屏幕下方
-     * 还没出现的内容）—— 所以加上行程得不偿失，直接用位图自身那圈 ~230px 的余量
-     * 平移，行程用完就夹在边界上（磨砂玻璃里是略旧的背景），停稳后再高清重抓。
-     */
-    private val HEAVY_RUNWAY_DP = 0f
-    private val SETTLE_MS = 160L
+    /** 胶囊本地坐标（0,0 为胶囊左上角）。 */
+    private val clipPath = Path()
+    private val shadowClip = Path()
+    private var clipW = 0
+    private var clipH = 0
 
-    private var raw: Bitmap? = null
-    private var blurred: Bitmap? = null
-    private var lastCapture = 0L
-    private var lastChangeAt = 0L
-    private var lastGeometryIdle = false
-    private var lastScale = 0f
+    private var interaction = 0f
+    private var interactionX = 0f
 
-    // ---- 重内容（WebView）滚动位移缓存（2.21.4）----
-    /** 内容里是否存在 WebView（软件重画一次 20~30ms，滚动期间不能每帧整页重抓）。 */
-    private var heavy = false
-    private var scrollerRef: WeakReference<View>? = null
-    /** 当前显示的是位移后的位图；null = 直接用 [blurred]。 */
-    private var shifted: Bitmap? = null
-    private var shiftA: Bitmap? = null
-    private var shiftB: Bitmap? = null
-    private val shiftPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val shiftCanvases = HashMap<Bitmap, Canvas>(2)
-    private var appliedShiftPx = 0f
-    private var baseScrollY = 0
-    private var needsSettleRefresh = false
-
-    /**
-     * 是否需要重新抓背景。
-     *
-     * 2.21.2：以前只要玻璃被 invalidate 就抓（且 66ms 就能再抓一次）：页面滚动时
-     * `OnScrollChangedListener` 每帧都 invalidate，于是 UI 线程每 66ms 就在软件画布上
-     * 把整棵页面树重画一遍 + 做金字塔模糊 —— 正是「滑动的时候一卡一卡」的来源。
-     * 现在只有「背景真的变了」（滚动/首次/换肤）才置脏，且按 [CAPTURE_MIN_GAP_MS] 节流。
-     */
-    private var captureDirty = true
-
-    /**
-     * 每次成功重抓背景递增。
-     *
-     * 透镜的条带位图里包含 `drawSoftware` 画出来的玻璃背景，所以玻璃重抓后透镜的缓存
-     * 不能再复用（见 [DockLensView.captureNow]）。
-     */
-    var captureGeneration = 0
-        private set
-
-    private var slowCaptureLoggedAt = 0L
-
-    // 采样成本统计（每 20 次打一行，方便判断能否逐帧抓）。
-    /** 彻底停稳后回调（高清重抓完成后再闹钟一次，才叫「停稳」——给透镜预抓条带用）。 */
-    var onBackdropSettled: (() -> Unit)? = null
-    private val settleRunnable = Runnable {
-        // 停稳后若当前还是低清/位移缓存（最近一次整页抓帧不是高清静止档），
-        // 先补一张高清抓帧；抓帧完成会重新 postDelayed 本 runnable，下次再预抓条带。
-        if (!lastGeometryIdle || lastScale != SAMPLE_IDLE || needsSettleRefresh) {
-            lastChangeAt = 0L
-            captureDirty = true
-            postInvalidateOnAnimation()
-        } else {
-            onBackdropSettled?.invoke()
-        }
-    }
-
-    private var statCount = 0
-    private var statSum = 0L
-    private var statMax = 0L
-
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-
-    // 逐帧抓背景时不能每帧 new 对象：GC 停顿本身就是掉帧来源（2.21.3）。
-    private val myLoc = IntArray(2)
-    private val contentLoc = IntArray(2)
-    private var capCanvas: Canvas? = null
-    private var capCanvasBmp: Bitmap? = null
-    private val blitRect = RectF()
-    private val blurSizes = IntArray(12)
-
-    /** 胶囊本体（View 内边距之内的那一块）。 */
-    private val rect = RectF()
-    private val pillPath = Path()
-    private val backdropMatrix = Matrix()
-    private val shaderSize = FloatArray(2)
-    private val shaderCenter = FloatArray(2)
-    private val backOffTmp = FloatArray(2)
-    private val backTexelTmp = FloatArray(2)
-
-    /**
-     * 采样区域（**玻璃 View 坐标**）。
-     *
-     * 2.18.1：它不再等于胶囊本体，而是「胶囊 + 四周 30dp 余量」。
-     * 折射与外缘高光都要读形状**外面**的像素，只抓胶囊那么大一块就必然 CLAMP 出死色带。
-     * 三个 View 的采样矩阵全部由它派生（见 [snapshotMatrix]），不再各自假设 `(pad, pad)`。
-     */
-    private val capRect = RectF()
-
-    private val padPx: Float get() = dp(NineTokens.DOCK_SHADOW_PAD_DP)
-
-    /**
-     * 流动动画的驱动窗口。
-     *
-     * 玻璃的 AGSL 每帧都要重算，如果常驻重绘就是拿续航换一点点流光 —— 不值得。
-     * 所以只在「拖拽中 + 松手回弹后」这个窗口里跑动画，静置时彻底停帧。
-     */
-    private var liquidUntil = 0L
-    private val bornAt = SystemClock.elapsedRealtime()
-
-    private val tier: Tier = when {
-        Config.forceTier in 1..30 -> Tier.FROST
-        Config.forceTier in 31..32 -> Tier.BLUR
-        Config.forceTier >= 33 -> Tier.LIQUID
-        Build.VERSION.SDK_INT >= 33 -> Tier.LIQUID
-        Build.VERSION.SDK_INT >= 31 -> Tier.BLUR
-        else -> Tier.FROST
-    }
-
-    private var reportedTier = false
+    private val self = IntArray(2)
 
     init {
         isClickable = false
         isFocusable = false
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         setWillNotDraw(false)
+        if (Build.VERSION.SDK_INT >= 33) {
+            runCatching {
+                lensShader = RuntimeShader(DockAgsl.LENS)
+                highlightShader = RuntimeShader(DockAgsl.HIGHLIGHT)
+                val cm = ColorMatrix().apply { setSaturation(SATURATION) }
+                saturate = RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(cm))
+            }.onFailure {
+                supported = false
+                logFailure("shader rejected", it)
+            }
+        }
     }
 
     // ------------------------------------------------------------------ 绑定
 
     fun bind(bar: View, contentProvider: (() -> View?)? = null) {
         barRef = WeakReference(bar)
-        this.contentProvider = contentProvider
-        raw?.recycle()
-        raw = null
-        blurred = null
-        lastCapture = 0L
-        lastChangeAt = 0L
-        lastGeometryIdle = false
-        heavy = false
-        scrollerRef = null
-        resetShift()
-        captureDirty = true
-        watchScroll()
+        if (contentProvider != null) this.contentProvider = contentProvider
         invalidate()
     }
 
-    /** 触发一段流动动画（拖拽、按下、回弹时调用）。 */
-    fun pulseLiquid(ms: Long = 900L) {
-        liquidUntil = SystemClock.elapsedRealtime() + ms
-        postInvalidateOnAnimation()
-    }
+    /** 子胶囊要拿的页面内容源。 */
+    fun contentView(): View? = runCatching { contentProvider?.invoke() }.getOrNull()
 
-    /**
-     * 给「选中胶囊」用的采样源。
-     *
-     * 子胶囊（[DockDropletView]）就浮在这块玻璃上，它要折射的其实是**玻璃背后的页面内容**，
-     * 而不是玻璃本身 —— 拿这张位图去采样，胶囊里就会出现比周围更清晰一点的内容，
-     * 读起来是「一块凸起来的玻璃」，而不是「一块灰底板」。
-     */
-    fun snapshot(): Bitmap? = displayBitmap()
-
-    /**
-     * 采样位图 → **玻璃 View 坐标**的矩阵（2.18.1）。
-     *
-     * 兄弟 View（子胶囊）以前是硬编码「位图 (0,0) 对应玻璃的 (pad, pad)」，
-     * 采样区域一扩就不再成立。改成由玻璃自己给出映射，谁要用谁 `postTranslate`
-     * 到自己那套坐标 —— 只有一个地方知道「这张位图对应哪一块屏幕」。
-     */
-    fun snapshotMatrix(out: Matrix): Boolean {
-        val b = displayBitmap() ?: return false
-        if (capRect.width() <= 0f || b.width <= 0) return false
-        out.reset()
-        out.postScale(capRect.width() / b.width, capRect.height() / b.height)
-        out.postTranslate(capRect.left, capRect.top)
-        return true
-    }
-
-    private var scrollWatcher: ViewTreeObserver.OnScrollChangedListener? = null
-    private var layoutWatcher: ViewTreeObserver.OnGlobalLayoutListener? = null
-    private var watchedContent: WeakReference<View>? = null
-
-    /** 页面切换/内容布局变化后调用：下一帧重抓背景（否则玻璃会一直停留在上一个页面）。 */
+    /** 页面切换 / 滚动后调用：下一帧重录背景。RenderNode 每帧 onDraw 都会重录，这里只要重绘。 */
     fun invalidateBackdrop() {
-        lastChangeAt = SystemClock.elapsedRealtime()
-        lastGeometryIdle = false
-        captureDirty = true
-        postInvalidateOnAnimation()
+        invalidate()
     }
 
-    private fun watchScroll() {
-        val c = contentProvider?.invoke() ?: return
-        if (scrollWatcher != null && layoutWatcher != null && watchedContent?.get() === c) return
-        val vto = runCatching { c.viewTreeObserver }.getOrNull() ?: return
-        scrollWatcher?.let { old ->
-            runCatching { watchedContent?.get()?.viewTreeObserver?.removeOnScrollChangedListener(old) }
-        }
-        layoutWatcher?.let { old ->
-            runCatching { watchedContent?.get()?.viewTreeObserver?.removeOnGlobalLayoutListener(old) }
-        }
-        val l = ViewTreeObserver.OnScrollChangedListener {
-            lastChangeAt = SystemClock.elapsedRealtime()
-            captureDirty = true
-            postInvalidateOnAnimation()
-        }
-        // 2.21.3：切页签/宿主数据刷新时不一定有滚动事件，但一定会有一次全局布局 ——
-        // 不听这个就会「切到新页面，底栏玻璃还停留在上一个页面」。
-        val gl = ViewTreeObserver.OnGlobalLayoutListener {
-            lastChangeAt = SystemClock.elapsedRealtime()
-            captureDirty = true
-            postInvalidateOnAnimation()
-        }
-        runCatching { vto.addOnScrollChangedListener(l) }
-        runCatching { vto.addOnGlobalLayoutListener(gl) }
-        scrollWatcher = l
-        layoutWatcher = gl
-        watchedContent = WeakReference(c)
-    }
-
-    // ------------------------------------------------------------------ 采样
-
-    private fun captureIfNeeded() {
-        if (!captureDirty && raw != null && blurred != null) return
-        val now = SystemClock.elapsedRealtime()
-        val content = contentProvider?.invoke() ?: return
-        if (watchedContent?.get() !== content) {
-            watchScroll()
-            heavy = false
-            scrollerRef = null
-            resetShift()
-        }
-        if (content === this) return
-        if (width <= 0 || height <= 0 || content.width <= 0) return
-
-        if (scrollerRef == null) {
-            val sc = findWebView(content)
-            if (sc != null) {
-                scrollerRef = WeakReference(sc)
-                heavy = true
-            }
-        }
-        val moving = now - lastChangeAt < MOVING_GAP_MS
-
-        /*
-         * 重内容（X5 WebView）正在滚动：整页软件重画一次 20~30ms，绝不能每帧做。
-         * 改用「把上一张背景位图按滚动量平移」——平移只是把缓存位图 blit 到另一张
-         * 同尺寸位图（0.2~1ms），比整页重画便宜一个数量级；位图上方/下方留了
-         * 一圈看不见的余量，滚动量超出余量时才做一次整页重抓。
-         */
-        if (heavy && moving && raw != null && blurred != null && shiftByScroll()) {
-            captureDirty = false
-            removeCallbacks(settleRunnable)
-            postDelayed(settleRunnable, SETTLE_MS)
-            return
-        }
-
-        if (raw != null && blurred != null && now - lastCapture < CAPTURE_MIN_GAP_MS) {
-            // 节流窗口里不抓；推下一帧，等窗口过了再抓最新的内容（滚动停下的最后一帧也不会漏）。
-            postInvalidateOnAnimation()
-            return
-        }
-
-        /*
-         * 采样区域 = 整个 View **再向外扩 [GLASS_CAPTURE_PAD_DP]**。
-         *
-         * 这一圈余量是这个类的命门：折射的采样点会跑到形状外面去（最多 17dp），
-         * 位图边界以内才有的东西，外面就是 CLAMP 拉长的边缘色。
-         *
-         * 重内容滚动时再向上多抓 [HEAVY_RUNWAY_DP]：上方区域是同样整页里真实
-         * 存在的内容，留给 [shiftByScroll] 做平移的剩余行程（一次抓帧能用很久）。
-         */
-        val scale = if (moving) SAMPLE_SCROLL else SAMPLE_IDLE
-        val capPad = dp(NineTokens.GLASS_CAPTURE_PAD_DP)
-        val runway = if (moving && heavy) dp(HEAVY_RUNWAY_DP) else 0f
-        capRect.set(-capPad, -capPad - runway, width + capPad, height + capPad)
-        val capW = capRect.width().toInt().coerceAtLeast(4)
-        val capH = capRect.height().toInt().coerceAtLeast(4)
-
-        val sw = (capW * scale).toInt().coerceAtLeast(2)
-        val sh = (capH * scale).toInt().coerceAtLeast(2)
-
-        val old = raw
-        val bmp = if (old == null || old.width != sw || old.height != sh) {
-            if (blurred === old) blurred = null
-            old?.recycle()
-            resetShift()
-            Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888)
-        } else old
-
-        runCatching {
-            val c = if (capCanvasBmp === bmp && capCanvas != null) capCanvas!! else {
-                Canvas(bmp).also { capCanvas = it; capCanvasBmp = bmp }
-            }
-            // 先铺一层页面底色：采样区可能越过窗口边界（底栏离地只有 22dp），
-            // 那几行 `content.draw` 画不到，留着透明的黑会让边缘发灰。
-            c.drawColor(pageBg())
-
-            getLocationOnScreen(myLoc)
-            content.getLocationOnScreen(contentLoc)
-            val save = c.save()
-            c.scale(sw.toFloat() / capW, sh.toFloat() / capH)
-            c.translate(
-                (contentLoc[0] - (myLoc[0] + capRect.left)).toFloat(),
-                (contentLoc[1] - (myLoc[1] + capRect.top)).toFloat()
-            )
-
-            content.draw(c)
-            c.restoreToCount(save)
-            val tDraw = SystemClock.elapsedRealtime()
-            raw = bmp
-            blurred = softBlur(bmp, blurRadiusPx() * scale)
-            val tBlur = SystemClock.elapsedRealtime()
-            lastCapture = tBlur
-            captureDirty = false
-            captureGeneration++
-            resetShift()
-            baseScrollY = scrollerRef?.get()?.scrollY ?: 0
-            lastGeometryIdle = !moving
-            lastScale = scale
-            needsSettleRefresh = false
-            val cost = tBlur - now
-            statCount++
-            statSum += cost
-            if (cost > statMax) statMax = cost
-            if (statCount >= 20) {
-                Kit.log(
-                    "[dock] 采样统计 平均=${statSum / statCount}ms 最大=${statMax}ms " +
-                        "尺寸=${sw}x$sh (最近绘制=${tDraw - now}ms 模糊=${tBlur - tDraw}ms)"
-                )
-                statCount = 0
-                statSum = 0L
-                statMax = 0L
-            }
-            // 滚动/切页停稳 160ms 后再预热透镜（每次抓取都顺延，直到真正静止）。
-            removeCallbacks(settleRunnable)
-            postDelayed(settleRunnable, SETTLE_MS)
-        }.onFailure { Kit.log("[dock] 采样失败", it) }
+    fun refreshSkin() {
+        invalidate()
     }
 
     /**
-     * 把当前显示的背景位图按 WebView 的滚动位移平移一格（2.21.4）。
-     *
-     * 返回 false = 没有滚动量 / 超出行程 / 尺寸变了，调用方退回整页重抓。
-     * 平移后新位图存到 [shifted]，着色器和软件玻璃统一从 [displayBitmap] 取图。
+     * 按压进度与子胶囊中心（玻璃 View 坐标），驱动 InteractiveHighlight：
+     * 6% 白色 Plus wash + 12% 径向 bloom。
      */
-    private fun shiftByScroll(): Boolean {
-        val sc = scrollerRef?.get() ?: return false
-        val cur = displayBitmap() ?: return false
-        var a = shiftA
-        var b = shiftB
-        if (a == null || b == null || a.width != cur.width || a.height != cur.height ||
-            a.isRecycled || b.isRecycled
-        ) {
-            a?.recycle(); b?.recycle()
-            a = Bitmap.createBitmap(cur.width, cur.height, Bitmap.Config.ARGB_8888)
-            b = Bitmap.createBitmap(cur.width, cur.height, Bitmap.Config.ARGB_8888)
-            shiftA = a; shiftB = b
-            shiftCanvases.clear()
-            appliedShiftPx = 0f
-        }
-        val sy = cur.height.toFloat() / capRect.height()
-        val target = (sc.scrollY - baseScrollY).toFloat() * sy
-        // 可见胶囊在 View 里是 [pad, height-pad]，换算到位图像素后得到平移上下限。
-        val pad = padPx
-        val yTop = (pad - capRect.top) * sy
-        val yBot = (height - pad - capRect.top) * sy
-        val minShift = -yTop + 2f
-        val maxShift = cur.height - yBot - 2f
-        var t = target
-        if (target < minShift || target > maxShift) {
-            // 行程用完：绝不滚动中重抓（X5 WebView 一次 20~30ms，抓一次掉一帧）。
-            // 夹在边界上停住（磨砂玻璃里是略旧一点的背景），标记停稳后补高清抓帧。
-            t = target.coerceIn(minShift, maxShift)
-            needsSettleRefresh = true
-        }
-        val delta = t - appliedShiftPx
-        if (kotlin.math.abs(delta) < 0.02f) return true
-        val dst = if (cur === a) b else a
-        runCatching {
-            val c = shiftCanvases[dst] ?: Canvas(dst).also { shiftCanvases[dst] = it }
-            c.drawColor(pageBg())
-            c.drawBitmap(cur, 0f, -delta, shiftPaint)
-            shifted = dst
-            appliedShiftPx = t
-            // 背景内容变了：透镜条带缓存也要跟着作废（停稳后 prewarmStrip 会重建）。
-            captureGeneration++
-            return true
-        }.onFailure { Kit.log("[dock] 位移平移失败", it) }
-        return false
+    fun setInteraction(progress: Float, centreX: Float) {
+        val p = if (progress < 0f) 0f else if (progress > 1f) 1.15f else progress
+        if (kotlin.math.abs(interaction - p) < 0.0005f &&
+            kotlin.math.abs(interactionX - centreX) < 0.25f
+        ) return
+        interaction = p
+        interactionX = centreX
+        invalidate()
     }
 
-    private fun resetShift() {
-        shifted = null
-        appliedShiftPx = 0f
-        needsSettleRefresh = false
-        if (shiftCanvases.isNotEmpty()) {
-            shiftA?.let { shiftCanvases.remove(it) }
-            shiftB?.let { shiftCanvases.remove(it) }
-        }
+    /** 胶囊（不含四周投影余量）的宽度。 */
+    fun pillWidthPx(): Int = (width - padView * 2).coerceAtLeast(0)
+
+    fun padPxFloat(): Float = padView.toFloat()
+
+    fun isSupported(): Boolean = supported
+
+    private fun logFailure(msg: String, t: Throwable) {
+        if (failureLogged) return
+        failureLogged = true
+        Kit.log("[dock] 玻璃 $msg，降级为实体胶囊：${t.message}")
     }
 
-    /** 当前应显示/采样的背景位图：有位移缓存用位移后的，否则用整张模糊图。 */
-    private fun displayBitmap(): Bitmap? = shifted ?: blurred ?: raw
+    // ------------------------------------------------------------------ 几何
 
-    private fun findWebView(v: View): View? {
-        if (v.javaClass.name.contains("WebView")) return v
-        if (v is android.view.ViewGroup) {
-            for (i in 0 until v.childCount) {
-                findWebView(v.getChildAt(i))?.let { return it }
-            }
-        }
-        return null
+    private fun pillRadius(ph: Float): Float =
+        if (NineTokens.DOCK_PILL_SHAPE) ph / 2f
+        else minOf(dp(NineTokens.DOCK_CORNER_DP), ph / 2f)
+
+    private fun rebuildClip(w: Int, h: Int) {
+        val pw = w - padView * 2
+        val ph = h - padView * 2
+        if (pw <= 0 || ph <= 0) return
+        val r = pillRadius(ph.toFloat())
+        clipPath.reset()
+        clipPath.addRoundRect(0f, 0f, pw.toFloat(), ph.toFloat(), r, r, Path.Direction.CW)
+        shadowClip.reset()
+        shadowClip.addRoundRect(
+            padView.toFloat(), padView.toFloat(),
+            (padView + pw).toFloat(), (padView + ph).toFloat(),
+            r, r, Path.Direction.CW
+        )
+        clipW = pw
+        clipH = ph
     }
 
-    /** 采样区越界时垫的底色 —— 只影响胶囊外面那几像素，但仍要跟页面一致，否则边缘会脏。 */
-    private fun pageBg(): Int =
-        if (runCatching { Skin.isNight(context) }.getOrDefault(false)) 0xFF12151B.toInt()
-        else 0xFFF2F4F8.toInt()
-
-    /**
-     * 采样位图的模糊半径。
-     *
-     * ===== 2.18.5：按新参考包回到「轻磨砂」（约 2.4dp）=====
-     *
-     * 2.18.3 的 5.5dp 是针对上一版参考包（CSS `backdrop-filter: blur(5.5px)`，
-     * 即标准差 5.5dp）定的。新参考包「酷安液态玻璃底栏」的模糊是片元内 5×5
-     * 盒式采样、步长 `4 * 0.6 = 2.4px`，等效标准差约 2.8dp —— 明显更清。
-     *
-     * [softBlur] 的金字塔档位是离散的：3.5dp 正好落在 4 层档（等效约 2.4dp），
-     * 再往上到 5.5dp 就会跳到 5 层（约 4.8dp），糊掉边界。所以取 3.5dp 对齐新参考包。
-     */
-    private fun blurRadiusPx(): Float = when (tier) {
-        // 2.21.2：3.5dp → 1.6dp，并且 LIQUID 档只跑一级模糊（见 softBlur）。
-        // 真机实测 4 层金字塔是滑动的最大开销（一次抓帧 8~14ms，其中模糊占 6~11ms、
-        // 绘制不到 3ms）；一级 = 只 1/2 降采样再放大（2 次 blit），足够把背景柔成玻璃。
-        Tier.LIQUID -> dp(1.6f)
-        Tier.BLUR -> dp(28f)
-        Tier.FROST -> 0f
-    }
-
-    /**
-     * 纯软件金字塔模糊。
-     *
-     * 一次「缩到 1/2 再双线性放大」等于 2x2 盒式低通；连续 k 次就是半径约 2^k 像素的
-     * 近似高斯。全程只用 `drawBitmap`，不碰 RenderEffect / RenderNode ——
-     * 1.0.5 就是死在 `Canvas(out).drawRenderNode` 上（软件画布不支持）。
-     */
-    private fun softBlur(src: Bitmap, radiusPx: Float): Bitmap {
-        if (radiusPx < 1.5f) return src
-
-        // 2.21.2：LIQUID 只跑一级（降 1/2 再放大，2 次 blit）。4 级金字塔一次要 8 次
-        // 软件 blit，实测 6~11ms，是滚动时掉帧的主因；一级已经能把背景柔成磨砂。
-        val maxLevels = if (tier == Tier.LIQUID) 1 else 4
-        var levels = 1
-        while ((1 shl levels) < radiusPx * 2 && levels < maxLevels) levels++
-
-        val sizes = blurSizes
-        var n = 1
-        sizes[0] = src.width
-        sizes[1] = src.height
-        var w = sizes[0]
-        var h = sizes[1]
-        for (i in 0 until levels) {
-            w /= 2; h /= 2
-            if (w < 2 || h < 2) break
-            sizes[n * 2] = w
-            sizes[n * 2 + 1] = h
-            n++
-        }
-        if (n <= 1) return src
-
-        fallbackPaint.reset()
-        fallbackPaint.isAntiAlias = true
-        fallbackPaint.isFilterBitmap = true
-
-        var cur: Bitmap = src
-        for (i in 1 until n) cur = blitTo(cur, sizes[i * 2], sizes[i * 2 + 1])
-        for (i in n - 2 downTo 0) cur = blitTo(cur, sizes[i * 2], sizes[i * 2 + 1])
-        return cur
-    }
-
-    private fun blitTo(from: Bitmap, tw: Int, th: Int): Bitmap {
-        val buf = buffer(tw, th)
-        blitRect.set(0f, 0f, tw.toFloat(), th.toFloat())
-        // 采样源底色是不透明的（抓帧前 drawColor(pageBg())），drawBitmap 会铺满整个目标，
-        // 不需要先 CLEAR；去掉 CLEAR 和 dither 后单次 blit 明显更快。
-        buf.canvas.drawBitmap(from, null, blitRect, fallbackPaint)
-        return buf.bmp
-    }
-
-    private class BlitBuf(val bmp: Bitmap) {
-        val canvas = Canvas(bmp)
-    }
-
-    private val blurBuffers = HashMap<String, BlitBuf>()
-
-    private fun buffer(w: Int, h: Int): BlitBuf {
-        val key = "$w*$h"
-        val old = blurBuffers[key]
-        if (old != null && !old.bmp.isRecycled && old.bmp.width == w && old.bmp.height == h) return old
-        old?.bmp?.recycle()
-        if (blurBuffers.size > 8) {
-            blurBuffers.values.forEach { runCatching { it.bmp.recycle() } }
-            blurBuffers.clear()
-        }
-        return BlitBuf(Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)).also { blurBuffers[key] = it }
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        rebuildClip(w, h)
     }
 
     // ------------------------------------------------------------------ 绘制
@@ -594,334 +370,188 @@ class DockGlassView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (Flags.on("noglass")) return
-        if (width <= 0 || height <= 0) return
-
-        val pad = padPx
-        if (width <= pad * 2 || height <= pad * 2) return
-
-        rect.set(pad, pad, width - pad, height - pad)
-        val radius = pillRadius(rect.height())
-
-        captureIfNeeded()
-        val b = displayBitmap()
-
-        val shader = if (b != null && tier == Tier.LIQUID) surfaceShader(b) else null
-        if (shader != null) {
-            paint.reset()
-            paint.isAntiAlias = true
-            // 关键（2.21.3）：reset() 会把 FILTER_BITMAP 清掉。不开它，AGSL 里
-            // `uBackdrop.eval` 对低分辨率采样位图是最近邻，放大后就是一块块马赛克；
-            // 开了之后是双线性 —— 低采样倍率也能得到平滑的磨砂过渡。
-            paint.isFilterBitmap = true
-            paint.shader = shader
-            // 画满整个 View（不只是胶囊）：阴影在胶囊外，也得有地方落
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
-            paint.shader = null
-        } else {
-            drawFallback(canvas, b, radius)
+        try {
+            drawSelf(canvas)
+        } catch (t: Throwable) {
+            logFailure("onDraw 异常", t)
         }
-
-        if (!reportedTier) {
-            reportedTier = true
-            Kit.log(
-                "[dock] 玻璃首次成像 tier=$tier 着色器=${shader != null} sdk=${Build.VERSION.SDK_INT} " +
-                    "采样=${raw?.width}x${raw?.height} 胶囊=${rect.width().toInt()}x${rect.height().toInt()}"
-            )
-        }
-
-        if (SystemClock.elapsedRealtime() < liquidUntil) postInvalidateOnAnimation()
     }
 
-    /**
-     * 降级档：采样位图铺满胶囊 + 一条由 SDF 驱动的极淡内缘。
-     *
-     * 没有着色器就没有折射，但**形状和阴影仍然是一层**：阴影用 4 层同心圆角矩形叠，
-     * 每层 alpha 只有 3..6/255，叠出来是一条连续曲线，不是上一版 12 层那种台阶。
-     */
-    private fun drawFallback(canvas: Canvas, b: Bitmap?, radius: Float) {
-        pillPath.reset()
-        pillPath.addRoundRect(rect, radius, radius, Path.Direction.CW)
-
-        // 阴影（4 层，极少）
-        fallbackPaint.reset()
-        fallbackPaint.isAntiAlias = true
-        fallbackPaint.style = Paint.Style.FILL
-        fallbackPaint.color = 0xFF0E1319.toInt()
-        val spread = padPx * 0.8f
-        for (i in 4 downTo 1) {
-            val d = spread * i / 4f
-            fallbackPaint.alpha = 3 + (4 - i)
-            canvas.drawRoundRect(
-                rect.left, rect.top + d * 0.35f, rect.right, rect.bottom + d,
-                radius + d, radius + d, fallbackPaint
-            )
-        }
-
-        canvas.save()
-        canvas.clipPath(pillPath)
-        fallbackPaint.reset()
-        fallbackPaint.isAntiAlias = true
-        fallbackPaint.isFilterBitmap = true
-        fallbackPaint.color = 0xFFF7F9FC.toInt()
-        canvas.drawRect(rect, fallbackPaint)
-        if (b != null) {
-            // 采样区域现在是「胶囊 + 一圈余量」，必须按 capRect 映射回 View 坐标，
-            // 不能像以前那样把整张位图拉伸进胶囊（那会把外面那圈内容也压进来）。
-            fallbackPaint.shader = BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-                .also { it.setLocalMatrix(backMatrix(b)) }
-            fallbackPaint.alpha = if (tier == Tier.FROST) 255 else 245
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fallbackPaint)
-            fallbackPaint.shader = null
-        }
-        canvas.restore()
-
-        // 内缘：上亮下淡的一条，只有一层
-        fallbackPaint.reset()
-        fallbackPaint.isAntiAlias = true
-        fallbackPaint.style = Paint.Style.STROKE
-        fallbackPaint.strokeWidth = dp(1f)
-        fallbackPaint.color = 0x33FFFFFF
-        canvas.drawPath(pillPath, fallbackPaint)
-    }
-
-    /**
-     * 一次着色器：形状 + 阴影 + 折射 + 高光。
-     *
-     * ===== 2.18.5：参数整组换成新参考包「酷安液态玻璃底栏」=====
-     * 对照参考包 `dock-gl.js` 的 `base()`（浅色 / 深色）：
-     * - 阴影 0.14 / 0.40；折射带宽固定 12dp；折射位移 6dp；衰减指数 2.0
-     * - 染色 66% 近白 `(0.97,0.97,0.98)` 或近黑 `(0.09,0.09,0.10)` —— 不再用薄荷
-     * - 无磨砂白层（`white = 0`）、无去饱和、无竖向落差、无内侧压暗、无斜面棱
-     * - 外沿亮线 1.4dp，强度 0.55 / 0.40，`(0.2 + 0.6*lt)`（无背光项）
-     * - 无外侧暗描边（2.18.4 的 `hair` 已删除）
-     *
-     * `glassStrength` 以 80 为基准 1.0（Config 默认就是 80），只轻微缩放阴影/折射/彩边，
-     * 保证默认档与本地渲染定稿（`/tmp/kagl2/final_cmp.png`）逐项一致。
-     */
-    private fun surfaceShader(b: Bitmap): Shader? {
-        if (Build.VERSION.SDK_INT < 33) return null
+    private fun drawSelf(canvas: Canvas) {
+        val w = width
+        val h = height
+        val pw = w - padView * 2
+        val ph = h - padView * 2
+        if (pw <= 0 || ph <= 0) return
+        if (clipW != pw || clipH != ph) rebuildClip(w, h)
         val night = Skin.dockNight()
-        val k = (Config.glassStrength.coerceIn(0, 100) / 80f).coerceIn(0.35f, 1.25f)
-        shaderSize[0] = rect.width(); shaderSize[1] = rect.height()
-        shaderCenter[0] = width / 2f; shaderCenter[1] = height / 2f
-        backOffTmp[0] = capRect.left; backOffTmp[1] = capRect.top
-        backTexelTmp[0] = capRect.width() / b.width; backTexelTmp[1] = capRect.height() / b.height
-        return Surface33.shader(
-            bmp = b,
-            matrixOf = backMatrix(b),
-            size = shaderSize,
-            center = shaderCenter,
-            radius = pillRadius(rect.height()),
-            shadow = (if (night) 0.40f else 0.14f) * k,
-            shadowR = dp(20f),
-            mag = 1f,
-            refr = dp(NineTokens.GLASS_REFRACT_DP.toFloat()) * k,
-            bezel = dp(NineTokens.GLASS_BEZEL_DP.toFloat()),
-            ca = 0f,
-            curve = 1f,
-            tint = if (night) NineTokens.GLASS_TINT_DARK else NineTokens.GLASS_TINT_LIGHT,
-            tintA = NineTokens.GLASS_TINT_A,
-            white = 0f,
-            rim = if (night) 0.40f else 0.55f,
-            rimW = dp(1.4f),
-            rimB = 0f,
-            edge = 0f,
-            sat = NineTokens.GLASS_SAT,
-            lift = 0f,
-            gain = 1f,
-            add = 0f,
-            alpha = 1f,
-            backOff = backOffTmp,
-            backTexel = backTexelTmp
-        )
+        drawShadow(canvas, ph.toFloat(), night)
+        val save = canvas.save()
+        canvas.translate(padView.toFloat(), padView.toFloat())
+        drawPanel(canvas, pw, ph, pillRadius(ph.toFloat()), node, ViewGeom.cumulativeScale(this), night)
+        canvas.restoreToCount(save)
+        if (!logged) {
+            logged = true
+            Kit.log(
+                "[dock] 玻璃成像 path=${if (supported) "agsl-lens" else "fallback"} " +
+                    "sdk=${Build.VERSION.SDK_INT} 胶囊=${pw}x$ph 反射带=${mPad}px"
+            )
+        }
     }
 
-    /**
-     * 软件画布版玻璃（给 [DockLensView.captureNow] 抓条带用）。
-     *
-     * 2.18.5 上真机后暴露：透镜抓条带时调用 `glass.draw(c)` 会走 `onDraw` 里的
-     * `RuntimeShader`，而 `captureNow()` 用的是**软件 Bitmap Canvas** ——
-     * Skia 直接抛 `Software rendering doesn't support RuntimeShader`，
-     * 兜底把底栏填成一块近白纯色（`#F1F3F8`），透镜于是成了**白色圆球**，
-     * 也看不到底部内容。
-     *
-     * 这里按硬件着色器的同一套参数做软件近似：
-     * 1) 直接复用玻璃已经采样并模糊好的 `blurred` 位图（和硬件版是同一张）；
-     * 2) 裁成胶囊路径；
-     * 3) 叠 66% 染色（与 `mix(g, uTint, 0.66)` 等价）。
-     *
-     * 阴影/外沿亮线由透镜自己的着色器补，这里不需要再画。
-     */
-    fun drawSoftware(canvas: Canvas) {
-        if (width <= 0 || height <= 0) return
-        val pad = padPx
-        if (width <= pad * 2 || height <= pad * 2) return
-        rect.set(pad, pad, width - pad, height - pad)
-        val radius = pillRadius(rect.height())
-        pillPath.reset()
-        pillPath.addRoundRect(rect, radius, radius, Path.Direction.CW)
-
-        captureIfNeeded()
-        val b = displayBitmap()
-        val tint = if (Skin.dockNight()) NineTokens.GLASS_TINT_DARK else NineTokens.GLASS_TINT_LIGHT
-        val save = canvas.save()
-        canvas.clipPath(pillPath)
-        if (b != null) {
-            fallbackPaint.reset()
-            fallbackPaint.isAntiAlias = true
-            fallbackPaint.isFilterBitmap = true
-            fallbackPaint.shader = BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-                .also { it.setLocalMatrix(backMatrix(b)) }
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fallbackPaint)
-            fallbackPaint.shader = null
-        }
-        fallbackPaint.reset()
-        fallbackPaint.isAntiAlias = true
-        fallbackPaint.style = Paint.Style.FILL
-        fallbackPaint.color = android.graphics.Color.argb(
-            (NineTokens.GLASS_TINT_A * 255f).toInt().coerceIn(0, 255),
-            (tint[0] * 255f).toInt().coerceIn(0, 255),
-            (tint[1] * 255f).toInt().coerceIn(0, 255),
-            (tint[2] * 255f).toInt().coerceIn(0, 255)
+    /** 投影：KernelSU `dropShadow(radius = 10.dp, alpha = 0.2 / 0.1)`。 */
+    private fun drawShadow(canvas: Canvas, ph: Float, night: Boolean) {
+        if (padView <= 0) return
+        shadowPaint.color = 0xFF000000.toInt()
+        shadowPaint.setShadowLayer(
+            density * (8f * 0.7f), 0f, density * (8f * 0.15f),
+            if (night) 0x33000000 else 0x1A000000
         )
-        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fallbackPaint)
+        val save = canvas.save()
+        canvas.clipOutPath(shadowClip)
+        val r = pillRadius(ph)
+        canvas.drawRoundRect(
+            padView.toFloat(), padView.toFloat(),
+            (width - padView).toFloat(), (height - padView).toFloat(),
+            r, r, shadowPaint
+        )
+        canvas.restoreToCount(save)
+        shadowPaint.clearShadowLayer()
+    }
+
+    /** 把玻璃材质画进子胶囊的组合背景（屏幕坐标系由调用方平移好）。 */
+    fun drawEmbedded(canvas: Canvas) {
+        val pw = width - padView * 2
+        val ph = height - padView * 2
+        if (pw <= 0 || ph <= 0) return
+        if (clipW != pw || clipH != ph) rebuildClip(width, height)
+        val night = Skin.dockNight()
+        val save = canvas.save()
+        canvas.translate(padView.toFloat(), padView.toFloat())
+        drawPanel(canvas, pw, ph, pillRadius(ph.toFloat()), embeddedNode, 1f, night)
         canvas.restoreToCount(save)
     }
 
-    /** 采样位图 → View 坐标。位图 (0,0) 在 [capRect] 的左上角（= −capPad, −capPad）。 */
-    private fun backMatrix(b: Bitmap): Matrix {
-        backdropMatrix.reset()
-        backdropMatrix.postScale(capRect.width() / b.width, capRect.height() / b.height)
-        backdropMatrix.postTranslate(capRect.left, capRect.top)
-        return backdropMatrix
+    private fun drawPanel(
+        canvas: Canvas, w: Int, h: Int, radius: Float,
+        node: RenderNode, captureScale: Float, night: Boolean,
+    ) {
+        var drew = false
+        if (supported && canvas.isHardwareAccelerated()) {
+            drew = try {
+                drawGlass(canvas, w, h, radius, node, captureScale)
+            } catch (t: Throwable) {
+                supported = false
+                logFailure("绘制失败", t)
+                false
+            }
+        }
+        if (!drew) {
+            fallbackPaint.style = Paint.Style.FILL
+            fallbackPaint.color = if (night) 0xE62C2C2E.toInt() else 0xE6F2F2F7.toInt()
+            canvas.drawRoundRect(0f, 0f, w.toFloat(), h.toFloat(), radius, radius, fallbackPaint)
+        }
+
+        // 表面 wash：KernelSU containerColor = surfaceContainer.copy(0.4f)
+        surfacePaint.color = if (night) 0x662C2C2E.toInt() else 0x66F2F2F7.toInt()
+        canvas.drawRoundRect(0f, 0f, w.toFloat(), h.toFloat(), radius, radius, surfacePaint)
+
+        drawInteractiveHighlight(canvas, w, h, radius)
+
+        // 描边高光：iosIndicatorSpecular BloomStroke(white, 1dp)
+        rimPaint.strokeWidth = density
+        rimPaint.color = if (night) 0x1FFFFFFF else 0x2EFFFFFF
+        val half = density * 0.5f
+        canvas.drawRoundRect(
+            half, half, w - half, h - half,
+            (radius - half).coerceAtLeast(0f), (radius - half).coerceAtLeast(0f), rimPaint
+        )
     }
 
-    fun refreshSkin() {
-        raw = null
-        blurred = null
-        lastCapture = 0L
-        lastChangeAt = 0L
-        lastGeometryIdle = false
-        resetShift()
-        captureDirty = true
-        invalidate()
+    private fun drawInteractiveHighlight(canvas: Canvas, w: Int, h: Int, radius: Float) {
+        val p = interaction
+        val sh = highlightShader ?: return
+        if (p <= 0.01f) return
+        val save = canvas.save()
+        canvas.clipPath(clipPath)
+        // White.copy(0.06f * progress), blendMode = Plus
+        washPlus.color = 0xFFFFFFFF.toInt()
+        washPlus.alpha = Math.round(0x0F * p)
+        washPlus.blendMode = BlendMode.PLUS
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), washPlus)
+
+        // White.copy(0.12f * progress) 径向 bloom，radius = min(w,h) * 1.2
+        sh.setFloatUniform("size", w.toFloat(), h.toFloat())
+        sh.setFloatUniform("alpha", 0.12f * p)
+        sh.setFloatUniform("radius", Math.min(w, h) * 1.2f)
+        sh.setFloatUniform(
+            "position",
+            Math.max(0f, Math.min(interactionX, w.toFloat())), h * 0.5f
+        )
+        bloomPaint.shader = sh
+        bloomPaint.blendMode = BlendMode.PLUS
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bloomPaint)
+        canvas.restoreToCount(save)
     }
-
-    private fun dp(v: Float) = v * resources.displayMetrics.density
-
-    private fun pillRadius(h: Float): Float =
-        if (NineTokens.DOCK_PILL_SHAPE) h / 2f
-        else minOf(dp(NineTokens.DOCK_CORNER_DP), h / 2f)
-
-    // ------------------------------------------------------------ API 隔离层
 
     /**
-     * 着色器实例池。
-     *
-     * 一个 RuntimeShader 可以反复用：每帧只是重新 setFloatUniform / setInputShader，
-     * 重建反而更慢，还要重付一次编译失败的风险。失败一次就永久置位 ——
-     * 之后全走降级档，不再每帧往日志里刷同一条错误。
+     * 画面内容 → 节点 → RenderEffect 链（透镜 ∘ 模糊+饱和）→ 裁剪进胶囊。
+     * @return false = 拿不到内容或还没准备好（调用方走实体降级）
      */
-    internal object Surface33 {
-        private var shader: RuntimeShader? = null
-        private var failed = false
+    private fun drawGlass(
+        canvas: Canvas, w: Int, h: Int, radius: Float,
+        renderNode: RenderNode, captureScale: Float,
+    ): Boolean {
+        val lens = lensShader ?: return false
+        val sat = saturate ?: return false
+        val content = contentView() ?: return false
+        if (content.width <= 0) return false
 
-        /**
-         * BitmapShader 缓存（2.21.2）。
-         *
-         * 以前每次绘制都 new 一个 BitmapShader 再 setInputShader —— 拖透镜时每帧两次
-         * （底栏一次、透镜一次），光对象分配和 shader 图的重新绑定就是白白的主线程开销。
-         * 两张位图（底栏采样、透镜条带）的身份在整个滑动期间是稳定的，按位图身份缓存即可。
-         */
-        private val shaderCache = ArrayList<Any>(4)
+        val nw = w + mPad * 2
+        val nh = h + mPad * 2
+        renderNode.setPosition(0, 0, nw, nh)
 
-        private fun bitmapShaderFor(bmp: Bitmap): BitmapShader {
-            var i = 0
-            while (i < shaderCache.size) {
-                if (shaderCache[i] === bmp) return shaderCache[i + 1] as BitmapShader
-                i += 2
+        if (!ViewGeom.unscaledScreenPos(this, self)) getLocationOnScreen(self)
+        // 节点 (0,0) 对应：玻璃左上角 + 胶囊内边距 − 采样外扩
+        val ox = self[0] + padView - mPad
+        val oy = self[1] + padView - mPad
+
+        val rc = renderNode.beginRecording(nw, nh)
+        try {
+            if (Math.abs(captureScale - 1f) > 0.001f) {
+                rc.scale(1f / captureScale, 1f / captureScale, nw * 0.5f, nh * 0.5f)
             }
-            val s = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-            if (shaderCache.size >= 8) shaderCache.clear()
-            shaderCache.add(bmp)
-            shaderCache.add(s)
-            return s
+            // 先铺页面底色：页面没盖到的位置（底栏离屏幕底很近）否则会是透明的黑
+            rc.drawColor(if (Skin.dockNight()) 0xFF111111.toInt() else 0xFFF7F7F7.toInt())
+            DockBackdrop.record(rc, content, ox, oy, nw, nh)
+        } finally {
+            renderNode.endRecording()
         }
 
-        fun shader(
-            bmp: Bitmap,
-            matrixOf: Matrix,
-            size: FloatArray,
-            center: FloatArray,
-            radius: Float,
-            shadow: Float,
-            shadowR: Float,
-            mag: Float,
-            refr: Float,
-            bezel: Float,
-            ca: Float,
-            tint: FloatArray,
-            tintA: Float,
-            white: Float,
-            rim: Float,
-            rimW: Float,
-            rimB: Float,
-            edge: Float,
-            sat: Float,
-            lift: Float,
-            gain: Float,
-            add: Float,
-            alpha: Float,
-            // 2.18.8 方案 B 参数（默认关闭，只有按下的透镜传值）
-            curve: Float = 0f,
-            hi: Float = 0f,
-            hiW: Float = 0f,
-            innerA: Float = 0f,
-            innerR: Float = 0f,
-            // 2.21.3：低分辨率采样位图的映射（View 坐标中原点 + 单纹素边长）
-            backOff: FloatArray = floatArrayOf(0f, 0f),
-            backTexel: FloatArray = floatArrayOf(1f, 1f)
-        ): Shader? {
-            if (failed) return null
-            return runCatching {
-                val s = shader ?: RuntimeShader(GlassShader.SURFACE).also { shader = it }
-                val t = bitmapShaderFor(bmp)
-                t.setLocalMatrix(matrixOf)
-                s.setInputShader("uBackdrop", t)
-                s.setFloatUniform("uBackOff", backOff[0], backOff[1])
-                s.setFloatUniform("uBackTexel", backTexel[0], backTexel[1])
-                s.setFloatUniform("uSize", size[0], size[1])
-                s.setFloatUniform("uRadius", radius)
-                s.setFloatUniform("uCenter", center[0], center[1])
-                s.setFloatUniform("uShadow", shadow)
-                s.setFloatUniform("uShadowR", shadowR)
-                s.setFloatUniform("uMag", mag)
-                s.setFloatUniform("uRefr", refr)
-                s.setFloatUniform("uBezel", bezel)
-                s.setFloatUniform("uCA", ca)
-                s.setFloatUniform("uCurve", curve)
-                s.setFloatUniform("uTint", tint[0], tint[1], tint[2])
-                s.setFloatUniform("uTintA", tintA)
-                s.setFloatUniform("uWhite", white)
-                s.setFloatUniform("uRim", rim)
-                s.setFloatUniform("uRimW", rimW)
-                s.setFloatUniform("uRimB", rimB)
-                s.setFloatUniform("uEdge", edge)
-                s.setFloatUniform("uSat", sat)
-                s.setFloatUniform("uLift", lift)
-                s.setFloatUniform("uGain", gain)
-                s.setFloatUniform("uAdd", add)
-                s.setFloatUniform("uAlpha", alpha)
-                s.setFloatUniform("uHi", hi)
-                s.setFloatUniform("uHiW", hiW)
-                s.setFloatUniform("uInnerA", innerA)
-                s.setFloatUniform("uInnerR", innerR)
-                s
-            }.getOrElse {
-                failed = true
-                Kit.log("[dock] AGSL 编译失败，永久降级：\n${it.message}")
-                null
-            }
+        if (chain == null || chainW != w || chainH != h) {
+            lens.setFloatUniform("size", w.toFloat(), h.toFloat())
+            lens.setFloatUniform("offset", -mPad.toFloat(), -mPad.toFloat())
+            lens.setFloatUniform("cornerRadii", radius, radius, radius, radius)
+            lens.setFloatUniform("refractionHeight", REFRACTION_DP * density)
+            // KernelSU 传入的位移是负值
+            lens.setFloatUniform("refractionAmount", -REFRACTION_DP * density)
+            lens.setFloatUniform("depthEffect", 0f)
+            chain = RenderEffect.createChainEffect(
+                RenderEffect.createRuntimeShaderEffect(lens, "content"),
+                RenderEffect.createBlurEffect(blurPx, blurPx, sat, Shader.TileMode.CLAMP)
+            )
+            chainW = w
+            chainH = h
         }
+        renderNode.setRenderEffect(chain)
+
+        canvas.save()
+        canvas.clipPath(clipPath)
+        canvas.translate(-mPad.toFloat(), -mPad.toFloat())
+        canvas.drawRenderNode(renderNode)
+        canvas.restore()
+        return true
     }
+
+    private fun dp(v: Float) = v * density
 }

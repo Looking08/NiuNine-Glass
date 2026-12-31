@@ -55,7 +55,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="5dp"
-                android:text="小牛电动 · 九号主题 / 流体云"
+                android:text="小牛电动 · 九号主题 / 充电上岛"
                 android:textColor="@color/text_sub"
                 android:textSize="13sp" />
         </LinearLayout>
@@ -107,7 +107,7 @@
                 android:textSize="26sp" />
         </LinearLayout>
 
-        <!-- ================= 入口二：流体云 ================= -->
+        <!-- ================= 入口二：充电上岛 ================= -->
         <LinearLayout
             android:id="@+id/cardFluid"
             style="@style/Card"
@@ -128,7 +128,7 @@
 
                 <TextView
                     style="@style/CardTitle"
-                    android:text="流体云"
+                    android:text="充电上岛"
                     android:textSize="20sp" />
 
                 <TextView

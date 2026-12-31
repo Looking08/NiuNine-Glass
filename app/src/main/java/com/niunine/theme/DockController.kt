@@ -47,7 +47,6 @@ object DockController {
     private var glassRef: DockGlassView? = null
     private var overlayRef: DockTouchOverlay? = null
     private var dropletRef: DockDropletView? = null
-    private var lensRef: DockLensView? = null
     private var drag: DropletDragController? = null
 
     /** 这次手势的起点（触摸层坐标，与底栏 1:1 对齐），用来判断「是点击还是划动」。 */
@@ -112,62 +111,47 @@ object DockController {
         activity = act
         barRef = bar
         glassRef = glass
-        // 子胶囊要采样「玻璃背后的页面内容」，所以每次 attach 都把玻璃重新绑一次
-        dropletRef?.bind(glass)
-        lensRef?.bind(bar, glass)
+        // 子胶囊的玻璃材质 / 页面内容源来自 glass，页签来自 bar，每次 attach 都同步一次
+        val dv = dropletRef
+        if (dv != null) dv.bind(glass, bar)
         applyGeometry(bar, glass)
         syncOverlay()
-        val dv = dropletRef ?: return
-        var fresh = false
-        if (bar is ViewGroup && drag?.isBoundTo(bar) != true) {
-            drag = DropletDragController(dv, bar)
-            fresh = true
-        }
-        applyDropletGeometry(bar, dv)
-        syncSelection(snap = fresh)
+        if (bar is ViewGroup && dv != null) {
+            var fresh = false
+            if (drag?.isBoundTo(bar) != true) {
+                drag = DropletDragController(dv, bar)
+                fresh = true
+            }
+            drag?.pill = glass
+            applyDropletGeometry(bar, dv)
+            syncSelection(snap = fresh)
 
-        if (!loggedTabs && bar is ViewGroup && Config.diag) {
-            loggedTabs = true
-            val idx = TabRow.selectedIndex(bar)
-            Kit.log("[droplet] 页签状态：${TabRow.describe(bar)}")
-            Kit.log("[droplet] 选中页签=$idx 几何=${drag?.describe() ?: "（无控制器）"} 宽=${bar.width} 高=${bar.height}")
+            if (!loggedTabs && Config.diag) {
+                loggedTabs = true
+                val idx = TabRow.selectedIndex(bar)
+                Kit.log("[droplet] 页签状态：${TabRow.describe(bar)}")
+                Kit.log("[droplet] 选中页签=$idx 几何=${drag?.describe() ?: "（无控制器）"} 宽=${bar.width} 高=${bar.height}")
+            }
         }
     }
 
     private var loggedTabs = false
 
-    /** 由 [Theming] 在插入子胶囊之后调用一次。 */
+    /**
+     * 由 [Theming] 在插入子胶囊之后调用一次。
+     *
+     * 2.27.0 起子胶囊挂在页签**之上**（参考实现的 z 序：玻璃 → 页签 → 子胶囊 → 触摸层）：
+     * 它按住时要把页签放大后重画进透镜里。
+     */
     fun attachDroplet(bar: View, droplet: DockDropletView) {
-        glassRef?.let { droplet.bind(it) }
+        glassRef?.let { droplet.bind(it, bar) }
         if (dropletRef !== droplet) {
             dropletRef = droplet
-            drag = (bar as? ViewGroup)?.let { DropletDragController(droplet, it, lensRef) }
+            drag = (bar as? ViewGroup)?.let { DropletDragController(droplet, it) }
         }
+        drag?.pill = glassRef
         applyDropletGeometry(bar, droplet)
         syncSelection(snap = true)
-    }
-
-    /**
-     * 挂透镜（2.18.0）。
-     *
-     * 透镜和子胶囊**必须分开挂**，因为它们的 z 序是相反的两端：
-     *
-     * ```
-     *  DockGlassView < DockDropletView < BottomBarLayout < DockLensView < DockTouchOverlay
-     *      玻璃            子胶囊            图标文字         透镜          透明触摸层
-     * ```
-     *
-     * 子胶囊要在图标**之下**（它是底板），透镜要在图标**之上**（它要把图标放大后重画）。
-     */
-    fun attachLens(bar: View, lens: DockLensView) {
-        lensRef = lens
-        val glass = glassRef
-        if (glass != null) lens.bind(bar, glass)
-        if (drag == null) {
-            dropletRef?.let { drag = DropletDragController(it, bar as? ViewGroup ?: return, lens) }
-        }
-        drag?.lens = lens
-        applyDropletGeometry(bar, dropletRef ?: return)
     }
 
     fun bindOverlay(o: DockTouchOverlay) {
@@ -211,29 +195,61 @@ object DockController {
         val pad = (NineTokens.DOCK_SHADOW_PAD_DP * d).toInt()
         val pillH = h + vpad * 2                // 胶囊本体高度（px，整数：直接喂 LayoutParams）
 
+        // ===== 玻璃圆头与子胶囊同心（2.27.1）=====
+        //
+        // 子胶囊高 selH = 底栏高 − 上下各 4dp（50dp），两端半圆半径 = selH/2（25dp）；
+        // 玻璃胶囊高 pillH（74dp），两端半圆半径 = pillH/2（37dp）。
+        // 之前底栏四个页签把 320dp 铺满、子胶囊与玻璃同宽，子胶囊停在第 0 个页签时
+        // 两颗左圆头**贴在同一条边上** —— 半径 25 vs 37、圆心错开 12dp，左端看着
+        // 就是两块错开的弧。
+        //
+        // 让两圆心对齐：页签列（= 子胶囊的行程）左右各内缩「半径差」
+        // = (pillH − selH)/2 = 12dp。玻璃本身尺寸不动（仍 320dp，悬浮留白不变），
+        // 只在底栏上加左右 padding，四个页签重新均分为 74dp，子胶囊宽也跟着变 74dp。
+        // 子胶囊在最左/最右页签时，与玻璃圆头之间是一条等宽 12dp 的月牙缝，
+        // 上下留白同样是 12dp（4dp + 8dp vpad），四边曲线完全平行。
+        val inset = (4f * d).toInt().coerceAtLeast(1)
+        val selH = (minOf(h, pillH) - inset * 2).coerceAtLeast(1)
+        val pillPadH = ((pillH - selH) / 2f).roundToInt().coerceAtLeast(0)
+
         // 底栏上移 vpad，胶囊底边仍停在 raise —— 安全区一点没占
         updateLp(bar, w, h, raise + vpad)
-        // 玻璃 View 再向外扩 pad（投影/边缘需要余量），胶囊本体 = pillH
-        updateLp(glass, w + pad * 2, pillH + pad * 2, (raise - pad).coerceAtLeast(0))
+        // 玻璃 View 再向外扩 pad（投影/边缘需要余量），胶囊本体 = pillH。
+        // bottomMargin 允许为负（raise 16dp − pad 18dp = −2dp）：以前夹到 0 会让胶囊
+        // 实际离底变成 18dp，和底栏中线错开 2dp；现在胶囊中心与底栏中心严格同一条线。
+        updateLp(glass, w + pad * 2, pillH + pad * 2, raise - pad)
         syncOverlay()
 
+        // 页签列左右内缩（保留底栏原有上下 padding）。改完整宽度后 LinearLayout
+        // 的 weight 会把四个页签重新均分。
+        if (bar.paddingLeft != pillPadH || bar.paddingRight != pillPadH) {
+            bar.setPadding(pillPadH, bar.paddingTop, pillPadH, bar.paddingBottom)
+        }
+
+        // 缩放基准：按住时整条 dock 会同步放大（grow），三者都绕自己的中心缩放。
+        // 不能直接读 v.width —— 首次 attach 还没布局，读到 0 会把 pivot 钉在左上角。
         for (v in arrayOf<View>(bar, glass)) {
-            if (v.pivotX != v.width / 2f || v.pivotY != v.height / 2f) {
-                v.pivotX = v.width / 2f
-                v.pivotY = v.height / 2f
+            val lp = v.layoutParams
+            val pw = (if (v.width > 0) v.width else lp?.width ?: 0) / 2f
+            val ph = (if (v.height > 0) v.height else lp?.height ?: 0) / 2f
+            if (v.pivotX != pw || v.pivotY != ph) {
+                v.pivotX = pw
+                v.pivotY = ph
             }
         }
     }
 
     /**
-     * 子胶囊的尺寸与落点。
+     * 子胶囊的尺寸与落点（2.27.0 按参考 mmliquidglass `syncDropletSize`）。
      *
-     * 宽度 = **单个页签宽度**（`barWidth / 页签数`），这样它天然就是「选中页签的底板」，
-     * 而且位移公式里那个 `tabWidth` 直接来自真实测量值，不依赖任何 dp 常量。
-     *
-     * 高度 = 底栏高度 + 上下各 [NineTokens.DROPLET_PAD_DP]，多出来的是**投影的容身之处**
-     * （View 的画布永远被自己的 bounds 裁掉，这句是 1.0.4 那次「投影从来不存在」的教训）。
-     * 底边距比底栏少一个 pad，所以可见胶囊的上下沿正好和底栏对齐。
+     * View 大小就是选中胶囊本体：
+     * ```
+     *  宽 = 单个页签宽（barW / 页签数）           ← 与页签列等宽
+     *  高 = 页签列高 − 上下各 4dp                 ← 胶囊嵌在底栏里，比底栏矮 8dp
+     *  竖向中心与胶囊 / 底栏严格同一条中线
+     * ```
+     * 水平位置由 [DropletDragController] 的 `translationX` 驱动（弹簧），
+     * 所以这里只能设置宽度和底边距，不能动 left/translationX。
      */
     private fun applyDropletGeometry(bar: View, droplet: View) {
         val d = droplet.resources.displayMetrics.density
@@ -249,7 +265,8 @@ object DockController {
 
         var count = TabRow.tabs(group).size
         if (count < 2) count = group.childCount.coerceIn(1, 6)
-        val tabW = barW / count
+        // 页签列 = 底栏宽度 − 左右内缩（同心里公式 pillPadH，见 applyGeometry）
+        val tabW = ((barW - group.paddingLeft - group.paddingRight) / count).coerceAtLeast(1)
 
         // **页签数不可信就地放弃。**
         // 如果 tabs() 和 childCount 都没给出合理的页签数（例如宿主把四个页签塞进
@@ -268,70 +285,21 @@ object DockController {
         val raise = (Config.dockRaiseDp * d).toInt().coerceAtLeast(0)
         val vpad = (NineTokens.DOCK_VPAD_DP * d).toInt().coerceAtLeast(0)
         val h = bar.height.takeIf { it > 0 } ?: (NineTokens.DOCK_HEIGHT_DP * d).toInt()
-        val pillH = (h + vpad * 2).toFloat()
+        val pillH = h + vpad * 2
+        // 参考实现：inset 4dp，高 = min(页签高, 胶囊高) − 8dp，竖向居中
+        val inset = (4f * d).toInt().coerceAtLeast(1)
+        val selH = (minOf(h, pillH) - inset * 2).coerceAtLeast(1)
 
-        /*
-         * 选中胶囊的宽高比 —— **2.18.1 修正：先定宽，再按比例推高**。
-         *
-         * 老写法是「高度取底栏高度（58dp）」，宽度 = 页签宽度 − 左右各 4.5dp 内缩
-         * ≈ 57dp。两者几乎相等，圆角又是高度的一半 → 那颗胶囊在实机上**是一个正圆**，
-         * 看起来像一颗飘在底栏上的绿球（截图里就是这样），完全不是参考实现那种
-         * 64×50 的横胶囊。参考的宽高比是 1.28，这里取 1.32 并把高度夹在
-         * 底栏 0.94 倍以内，保证它托得住图标和文字、也不会顶出底栏。
-         *
-         * 竖向居中：老写法把胶囊底边钉在底栏底边上（selH 恰等于底栏高度时刚好对齐），
-         * 高度一变小就变成「贴底」，所以下面补了 (h − selH) / 2 的居中偏移。
-         */
-        val pad = (NineTokens.DROPLET_PAD_DP * d).toInt().coerceAtLeast(1)
-        val selW = (tabW - NineTokens.DROPLET_INSET_X_DP * d * 2).coerceAtLeast(1f)
-        val selH = minOf(selW / NineTokens.DOCK_SEL_RATIO, h * 0.94f)
-
+        // 玻璃胶囊底边 = raise（[applyGeometry] 里 bottomMargin 允许负值），
+        // 子胶囊按距底 (pillH − selH)/2 居中 → 与底栏、胶囊同一条中线，
+        // 上下留白和左右月牙缝都是 12dp，端头圆弧同心。
         updateLp(
-            droplet, tabW, (selH + pad * 2).toInt(),
-            (raise + vpad + (h - selH) / 2f - pad).toInt().coerceAtLeast(0)
+            droplet, tabW, selH,
+            (raise + (pillH - selH) / 2f).toInt().coerceAtLeast(0)
         )
         drag?.setGeometry(tabW.toFloat(), count)
-        drag?.setLensSizes(selW, selH)
-        applyLensGeometry(pillH)
-
-        if (droplet.width == tabW && droplet.pivotX != tabW / 2f) {
-            droplet.pivotX = tabW / 2f
-        }
-        droplet.pivotY = droplet.height / 2f
-    }
-
-    /**
-     * 透镜 View 的尺寸与落点（2.18.0）。
-     *
-     * View 比透镜本体四周各多 [NineTokens.LENS_PAD_DP]：投影、折射位移、抗锯齿都要地方落，
-     * 而 View 自己的画布**永远被自己的 bounds 裁掉**（1.0.4 「投影从来没出现过」那个坑）。
-     *
-     * 纵向中心必须和胶囊中心严格对齐 —— 透镜是从胶囊中心长出来的，
-     * 偏一像素就会读成「往上飘」。
-     */
-    private fun applyLensGeometry(pillH: Float) {
-        val lens = lensRef ?: return
-        val d = lens.resources.displayMetrics.density
-        val pad = (NineTokens.LENS_PAD_DP * d).toInt().coerceAtLeast(1)
-        val dragC = drag ?: return
-        val selW = dragC.selWidthPx()
-        if (selW <= 0f) return
-        // 2.21.7：宽高同一倍率等比放大（透镜与选中胶囊同为半圆矩形，宽高比一致）
-        val maxW = selW * NineTokens.LENS_W_RATIO
-        val selH = dragC.selHeightPx().takeIf { it > 0f } ?: selW / NineTokens.DOCK_SEL_RATIO
-        val maxH = selH * NineTokens.LENS_W_RATIO
-        val raise = (Config.dockRaiseDp * d).toInt().coerceAtLeast(0)
-        val vpad = (NineTokens.DOCK_VPAD_DP * d).toInt().coerceAtLeast(0)
-
-        // 胶囊中心距窗口底边
-        val centerFromBottom = raise + vpad + pillH / 2f
-        val viewH = (maxH + pad * 2).toInt()
-        updateLp(
-            lens, (maxW + pad * 2).toInt(), viewH,
-            (centerFromBottom - viewH / 2f).toInt()
-        )
-        lens.pivotX = lens.width / 2f
-        lens.pivotY = lens.height / 2f
+        droplet.pivotX = tabW / 2f
+        droplet.pivotY = selH / 2f
     }
 
     /** 触摸层与底栏严格同位同尺寸 —— 转发合成事件时坐标才能 1:1 对上。 */
@@ -465,7 +433,12 @@ object DockController {
         val bar = barRef as? ViewGroup ?: return
         val count = TabRow.tabs(bar).size
         if (count < 2 || bar.width <= 0) return
-        val idx = ((x / bar.width) * count).toInt().coerceIn(0, count - 1)
+        // 页签列左右各内缩了 padL（同心里公式），先把落点换算进页签列再取整
+        val padL = bar.paddingLeft
+        val padR = bar.paddingRight
+        val tabW = (bar.width - padL - padR).toFloat() / count
+        if (tabW <= 0f) return
+        val idx = ((x - padL) / tabW).toInt().coerceIn(0, count - 1)
         drag?.animateToIndex(idx)
         notifySelection(idx)
     }
@@ -499,6 +472,15 @@ object DockController {
         dropletRef?.let {
             it.scaleX = 1f
             it.scaleY = 1f
+        }
+        barRef?.let {
+            it.scaleX = 1f
+            it.scaleY = 1f
+        }
+        glassRef?.let {
+            it.scaleX = 1f
+            it.scaleY = 1f
+            it.setInteraction(0f, 0f)
         }
         drag?.let {
             if (!it.isDragging) it.snapToIndex(it.indexTarget.toInt())

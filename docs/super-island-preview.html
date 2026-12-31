@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>小米超级岛 · 充电预览</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 960px; height: 1096px; overflow: hidden; }
+  body {
+    font-family: -apple-system, "PingFang SC", "Helvetica Neue", "SF Pro Display", sans-serif;
+    background:
+      radial-gradient(620px 420px at 8% -6%, rgba(255,92,138,.16), transparent 70%),
+      radial-gradient(520px 420px at 98% 4%, rgba(96,120,255,.18), transparent 70%),
+      #0b0d12;
+    color: #f5f6f8;
+    padding: 44px 52px 34px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ---------- header ---------- */
+  .head { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 24px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 12.5px; letter-spacing: .04em; color: #ff8aa3;
+    background: rgba(255,92,138,.12); border: 1px solid rgba(255,92,138,.28);
+    padding: 5px 12px; border-radius: 99px; margin-bottom: 10px;
+  }
+  .chip i { width: 6px; height: 6px; border-radius: 50%; background: #ff5a7f; display: inline-block; }
+  h1 { font-size: 30px; font-weight: 700; letter-spacing: -.01em; }
+  .sub { margin-top: 7px; font-size: 13px; color: #8f95a3; letter-spacing: .02em; }
+  .brand { text-align: right; font-size: 12px; color: #6f7686; line-height: 1.7; }
+  .brand b { display: block; font-size: 17px; color: #e9ebf1; letter-spacing: .02em; }
+
+  /* ---------- stage / wallpaper ---------- */
+  .stage {
+    position: relative; height: 486px; border-radius: 44px; overflow: hidden;
+    border: 1px solid rgba(255,255,255,.09);
+    background:
+      radial-gradient(420px 360px at 12% 14%, rgba(64,120,255,.55), transparent 70%),
+      radial-gradient(440px 400px at 90% 18%, rgba(158,84,255,.46), transparent 70%),
+      radial-gradient(520px 420px at 74% 92%, rgba(255,90,140,.36), transparent 70%),
+      radial-gradient(420px 360px at 18% 86%, rgba(36,206,196,.30), transparent 70%),
+      linear-gradient(158deg, #0c1324 0%, #171029 46%, #0a0c15 100%);
+    box-shadow: 0 30px 70px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.08);
+  }
+  .glow { position: absolute; filter: blur(46px); border-radius: 50%; opacity: .55; }
+  .g1 { width: 260px; height: 260px; left: 40px; top: 40px; background: #3d7bff; }
+  .g2 { width: 240px; height: 240px; right: 30px; top: 30px; background: #9a55ff; }
+  .g3 { width: 280px; height: 260px; right: 80px; bottom: -40px; background: #ff5c8a; opacity: .4; }
+  .grain { position: absolute; inset: 0; background-image: radial-gradient(rgba(255,255,255,.05) 1px, transparent 1px); background-size: 4px 4px; opacity: .25; }
+
+  .statusbar {
+    position: absolute; left: 0; right: 0; top: 20px; padding: 0 30px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 14.5px; font-weight: 600; color: rgba(255,255,255,.92); letter-spacing: .02em; z-index: 3;
+  }
+  .sb-right { display: flex; align-items: center; gap: 9px; opacity: .92; }
+
+  /* ---------- big island ---------- */
+  .big {
+    position: absolute; z-index: 4; left: 50%; transform: translateX(-50%); top: 62px;
+    width: 604px; height: 94px; border-radius: 47px; background: #08080a;
+    display: flex; align-items: stretch;
+    padding: 0 24px;
+    box-shadow: 0 22px 44px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.07), inset 0 1px 0 rgba(255,255,255,.09);
+  }
+  .a, .b { display: flex; align-items: center; flex: 1; gap: 13px; min-width: 0; }
+  .a { padding-right: 26px; }
+  .b { padding-left: 26px; justify-content: flex-end; }
+  .cam {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%);
+    width: 34px; height: 34px; border-radius: 50%;
+    background: radial-gradient(circle at 38% 34%, #2a2d3a 0%, #0a0b10 58%, #000 100%);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.08), 0 0 0 6px #08080a;
+  }
+  .cam::after {
+    content: ""; position: absolute; left: 50%; top: 50%; width: 9px; height: 9px;
+    transform: translate(-50%,-50%); border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #5c7bff 0%, #1a2350 60%, #05060a 100%);
+    opacity: .85;
+  }
+  .badge {
+    width: 44px; height: 44px; border-radius: 13px; flex: none;
+    background: linear-gradient(135deg, #ff6b8a, #e2436c);
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 6px 16px rgba(226,67,108,.38), inset 0 1px 0 rgba(255,255,255,.28);
+  }
+  .a-text { display: flex; flex-direction: column; line-height: 1.05; }
+  .a-title { font-size: 29px; font-weight: 700; letter-spacing: -.02em; color: #ff6f8f; font-variant-numeric: tabular-nums; }
+  .a-sub { margin-top: 4px; font-size: 11.5px; color: rgba(255,255,255,.52); letter-spacing: .01em; white-space: nowrap; }
+  .ring { position: relative; width: 46px; height: 46px; flex: none; }
+  .ring svg { display: block; }
+  .ring .bolt { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); }
+  .b-text { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.05; }
+  .b-title { font-size: 22px; font-weight: 650; color: #fff; letter-spacing: .01em; font-variant-numeric: tabular-nums; }
+  .b-sub { margin-top: 5px; font-size: 11.5px; color: rgba(255,255,255,.5); white-space: nowrap; }
+
+  .stage-tag {
+    position: absolute; z-index: 3; left: 50%; transform: translateX(-50%); top: 174px;
+    font-size: 11px; color: rgba(255,255,255,.38); letter-spacing: .16em;
+  }
+  .wall-note {
+    position: absolute; z-index: 3; left: 30px; bottom: 24px; font-size: 11px; color: rgba(255,255,255,.36); letter-spacing: .02em;
+  }
+  .wall-time {
+    position: absolute; z-index: 3; right: 30px; bottom: 20px; text-align: right;
+    font-size: 13px; color: rgba(255,255,255,.5);
+  }
+  .wall-time b { display: block; font-size: 38px; font-weight: 300; color: rgba(255,255,255,.9); letter-spacing: .02em; line-height: 1; }
+
+  /* ---------- cards row ---------- */
+  .row { display: grid; grid-template-columns: 1fr 1.22fr 1fr; gap: 18px; margin-top: 24px; }
+  .card {
+    background: linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,.025));
+    border: 1px solid rgba(255,255,255,.09); border-radius: 24px; padding: 20px 20px 18px;
+    min-height: 288px; display: flex; flex-direction: column;
+  }
+  .cap { font-size: 11px; letter-spacing: .14em; color: #7c8394; text-transform: uppercase; }
+  .cap b { color: #d8dbe4; font-weight: 600; letter-spacing: .04em; margin-right: 6px; }
+  .demo { flex: 1; display: flex; align-items: center; justify-content: center; padding: 10px 0; }
+
+  /* small island */
+  .small-island {
+    display: flex; align-items: center; gap: 11px;
+    background: #08080a; border-radius: 99px; padding: 9px 24px 9px 11px;
+    box-shadow: 0 12px 26px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.07), inset 0 1px 0 rgba(255,255,255,.09);
+  }
+  .small-island .ring { width: 34px; height: 34px; }
+  .small-island .s-name { font-size: 13px; color: rgba(255,255,255,.82); font-weight: 500; }
+  .small-island .s-val { font-size: 11px; color: rgba(255,255,255,.42); margin-top: 2px; }
+
+  /* focus notification */
+  .notif {
+    width: 100%; border-radius: 22px; padding: 15px 15px 14px;
+    background: linear-gradient(180deg, rgba(46,48,58,.92), rgba(30,32,40,.94));
+    border: 1px solid rgba(255,255,255,.1);
+    box-shadow: 0 16px 32px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.1);
+  }
+  .n-top { display: flex; align-items: center; gap: 9px; }
+  .n-app { font-size: 11.5px; color: rgba(255,255,255,.55); }
+  .n-time { margin-left: auto; font-size: 11px; color: rgba(255,255,255,.35); }
+  .n-title { margin-top: 12px; font-size: 15.5px; font-weight: 650; color: #fff; letter-spacing: .01em; }
+  .n-sub { margin-top: 6px; font-size: 11.5px; color: #ff8aa3; }
+  .n-content { margin-top: 4px; font-size: 12.5px; color: rgba(255,255,255,.62); }
+  .n-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 13px; }
+  .n-dots { display: flex; gap: 5px; }
+  .n-dots i { width: 5px; height: 5px; border-radius: 50%; background: rgba(255,255,255,.22); }
+  .n-btn {
+    display: inline-flex; align-items: center; gap: 7px;
+    background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.12);
+    padding: 6px 13px 6px 8px; border-radius: 99px; font-size: 12px; color: #fff;
+  }
+  .n-btn .dot { width: 18px; height: 18px; border-radius: 6px; background: linear-gradient(135deg,#ff6b8a,#e2436c); display: flex; align-items: center; justify-content: center; }
+
+  /* AOD + share */
+  .stack { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 16px; }
+  .aod { text-align: center; }
+  .aod .clock { font-size: 44px; font-weight: 200; letter-spacing: .02em; line-height: 1; color: #fff; }
+  .aod .aod-line { margin-top: 10px; font-size: 12px; color: #ff8aa3; letter-spacing: .03em; }
+  .share {
+    display: flex; gap: 10px; align-items: center;
+    background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1);
+    border-radius: 16px; padding: 10px 12px;
+  }
+  .share .share-t { font-size: 11.5px; font-weight: 600; color: #f1f2f6; }
+  .share .share-c { margin-top: 3px; font-size: 10px; line-height: 1.45; color: rgba(255,255,255,.48); }
+
+  /* footer */
+  .foot { margin-top: 20px; font-size: 11.5px; color: #6f7686; }
+  .foot .note { line-height: 1.6; }
+  .pill-row { display: flex; gap: 8px; margin-top: 11px; flex-wrap: wrap; }
+  .pill { padding: 4px 11px; border-radius: 99px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.08); color: #9aa1b1; font-size: 10.5px; letter-spacing: .02em; white-space: nowrap; }
+</style>
+</head>
+<body>
+
+  <div class="head">
+    <div>
+      <div class="chip"><i></i>NiuNine Glass 2.24.0 · 小米超级岛</div>
+      <h1>充电超级岛</h1>
+      <div class="sub">HyperOS 3 · 按官方 miui.focus.param 模板渲染（A 区图文组件 1 + B 区进度文本组件）</div>
+    </div>
+    <div class="brand"><b>NiuNine</b>小牛电动 · 九号主题</div>
+  </div>
+
+  <div class="stage">
+    <div class="glow g1"></div><div class="glow g2"></div><div class="glow g3"></div>
+    <div class="grain"></div>
+
+    <div class="statusbar">
+      <span>23:33</span>
+      <span class="sb-right">
+        <svg width="17" height="12" viewBox="0 0 17 12" fill="none"><rect x="0" y="8" width="3" height="4" rx="1" fill="white" fill-opacity=".95"/><rect x="4.6" y="5.5" width="3" height="6.5" rx="1" fill="white" fill-opacity=".95"/><rect x="9.2" y="3" width="3" height="9" rx="1" fill="white" fill-opacity=".95"/><rect x="13.8" y="0" width="3" height="12" rx="1" fill="white" fill-opacity=".5"/></svg>
+        <svg width="16" height="12" viewBox="0 0 16 12" fill="none"><path d="M8 11.2 5.9 9a3 3 0 0 1 4.2 0L8 11.2Zm-4.1-4a6.4 6.4 0 0 1 8.2 0l-1.4 1.3a4.5 4.5 0 0 0-5.4 0L3.9 7.2ZM.7 4.2a10.9 10.9 0 0 1 14.6 0l-1.3 1.3a9 9 0 0 0-12 0L.7 4.2Z" fill="white" fill-opacity=".95"/></svg>
+        <svg width="25" height="12" viewBox="0 0 25 12" fill="none"><rect x=".5" y=".5" width="21" height="11" rx="3.2" stroke="white" stroke-opacity=".55"/><rect x="2.2" y="2.2" width="15.5" height="7.6" rx="1.8" fill="white" fill-opacity=".95"/><rect x="22.8" y="3.8" width="1.6" height="4.4" rx=".8" fill="white" fill-opacity=".5"/></svg>
+      </span>
+    </div>
+
+    <!-- 大岛 -->
+    <div class="big">
+      <div class="a">
+        <div class="badge">
+          <svg width="24" height="24" viewBox="0 0 24 24"><path d="M13.4 1.6 6.2 13h4.9L9.6 22.4 18 10.4h-5.3l.7-8.8Z" fill="#fff"/></svg>
+        </div>
+        <div class="a-text">
+          <span class="a-title">68%</span>
+          <span class="a-sub">约1h20m充满</span>
+        </div>
+      </div>
+
+      <div class="cam"></div>
+
+      <div class="b">
+        <div class="ring">
+          <svg width="46" height="46" viewBox="0 0 46 46">
+            <circle cx="23" cy="23" r="18" stroke="rgba(255,255,255,.16)" stroke-width="4.4" fill="none"/>
+            <circle cx="23" cy="23" r="18" stroke="#ff5a7f" stroke-width="4.4" fill="none" stroke-linecap="round"
+                    stroke-dasharray="113.1" stroke-dashoffset="36.2" transform="rotate(-90 23 23)"/>
+          </svg>
+          <svg class="bolt" width="15" height="15" viewBox="0 0 24 24"><path d="M13.4 1.6 6.2 13h4.9L9.6 22.4 18 10.4h-5.3l.7-8.8Z" fill="#fff"/></svg>
+        </div>
+        <div class="b-text">
+          <span class="b-title">320W</span>
+          <span class="b-sub">续航45km</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="stage-tag">大岛 · 展开态</div>
+    <div class="wall-note">壁纸仅作预览底色</div>
+    <div class="wall-time"><b>23:33</b>12月28日 周一</div>
+  </div>
+
+  <div class="row">
+    <!-- 小岛 -->
+    <div class="card">
+      <div class="cap"><b>小岛</b>摘要态 · 纯图标</div>
+      <div class="demo">
+        <div class="small-island">
+          <div class="ring">
+            <svg width="34" height="34" viewBox="0 0 34 34">
+              <circle cx="17" cy="17" r="13" stroke="rgba(255,255,255,.16)" stroke-width="3.4" fill="none"/>
+              <circle cx="17" cy="17" r="13" stroke="#ff5a7f" stroke-width="3.4" fill="none" stroke-linecap="round"
+                      stroke-dasharray="81.7" stroke-dashoffset="26.1" transform="rotate(-90 17 17)"/>
+            </svg>
+            <svg class="bolt" width="11" height="11" viewBox="0 0 24 24"><path d="M13.4 1.6 6.2 13h4.9L9.6 22.4 18 10.4h-5.3l.7-8.8Z" fill="#fff"/></svg>
+          </div>
+          <div>
+            <div class="s-name">小牛电动</div>
+            <div class="s-val">充电中 68%</div>
+          </div>
+        </div>
+      </div>
+      <div style="font-size:11.5px;color:#7f8697;line-height:1.6;">小岛只显示环形电量 + 闪电图标，不塞文字；进度随电量上涨。</div>
+    </div>
+
+    <!-- 焦点通知 -->
+    <div class="card">
+      <div class="cap"><b>焦点通知</b>通知栏 / 展开态</div>
+      <div class="demo" style="padding:6px 0;">
+        <div class="notif">
+          <div class="n-top">
+            <div class="badge" style="width:26px;height:26px;border-radius:8px;">
+              <svg width="15" height="15" viewBox="0 0 24 24"><path d="M13.4 1.6 6.2 13h4.9L9.6 22.4 18 10.4h-5.3l.7-8.8Z" fill="#fff"/></svg>
+            </div>
+            <span class="n-app">小牛电动 · NiuNine</span>
+            <span class="n-time">刚刚</span>
+          </div>
+          <div class="n-title">正在充电 · 320W</div>
+          <div class="n-sub">电量 68%</div>
+          <div class="n-content">续航 45km · 约 1h20m 充满</div>
+          <div class="n-foot">
+            <div class="n-dots"><i></i><i></i><i></i><i></i></div>
+            <div class="n-btn">
+              <span class="dot"><svg width="10" height="10" viewBox="0 0 24 24"><path d="M13.4 1.6 6.2 13h4.9L9.6 22.4 18 10.4h-5.3l.7-8.8Z" fill="#fff"/></svg></span>
+              打开
+            </div>
+          </div>
+        </div>
+      </div>
+      <div style="font-size:11.5px;color:#7f8697;line-height:1.6;">点岛或「打开」直接跳回小牛电动；没开焦点通知权限时退化成这张普通常驻通知。</div>
+    </div>
+
+    <!-- AOD + 分享 -->
+    <div class="card">
+      <div class="cap"><b>息屏 / 分享</b>AOD · 拖拽卡片</div>
+      <div class="stack">
+        <div class="aod">
+          <div class="clock">23:33</div>
+          <div class="aod-line">充电中 68% · 320W</div>
+        </div>
+        <div class="share">
+          <div class="badge" style="width:34px;height:34px;border-radius:10px;">
+            <svg width="18" height="18" viewBox="0 0 24 24"><path d="M13.4 1.6 6.2 13h4.9L9.6 22.4 18 10.4h-5.3l.7-8.8Z" fill="#fff"/></svg>
+          </div>
+          <div style="min-width:0;">
+            <div class="share-t">小牛电动 · 正在充电</div>
+            <div class="share-c">电量 68%，续航 45km，充电功率 320W，约 1h20m 充满</div>
+          </div>
+        </div>
+      </div>
+      <div style="font-size:11.5px;color:#7f8697;line-height:1.6;"></div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <div class="note">示例数据 = 设置页「发一张测试超级岛」演示值（标注“测试”，30 秒消失）；真实充电时用宿主读到的车况，缺字段自动降级、不写假数。</div>
+    <div class="pill-row">
+      <span class="pill">HyperOS 3</span>
+      <span class="pill">需要焦点通知权限</span>
+      <span class="pill">非 HyperOS 3 自动退回模块流体云</span>
+      <span class="pill">与模块流体云同开时只显示一条</span>
+    </div>
+  </div>
+
+</body>
+</html>

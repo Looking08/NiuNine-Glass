@@ -5,6 +5,7 @@ import android.widget.TextView
 import com.niunine.theme.ConfigBridge
 import com.niunine.theme.R
 import com.niunine.theme.fc.FcLocal
+import com.niunine.theme.fc.MiIsland
 
 /**
  * 模块 App 首页（2.17.0）：**只放两个入口**。
@@ -28,7 +29,7 @@ class SettingsActivity : UiBase() {
 
     override fun layout() = R.layout.activity_settings
 
-    override fun subtitle() = "小牛电动 · 九号主题 / 流体云"
+    override fun subtitle() = "小牛电动 · 九号主题 / 充电上岛"
 
     override fun afterView() {
         // 两张卡整块可点，不只有右边那个箭头
@@ -78,15 +79,23 @@ class SettingsActivity : UiBase() {
             }
         }
 
-        // ---------------- 流体云 ----------------
+        // ---------------- 充电上岛 ----------------
         val fluidOn = prefs.getBoolean("fluidCloud", false)
         val boostOn = prefs.getBoolean("officialBoost", false)
-        renderBadge(findViewById(R.id.tvCloudBadge), fluidOn || boostOn)
+        val miOn = prefs.getBoolean("miIsland", false)
+        renderBadge(findViewById(R.id.tvCloudBadge), fluidOn || boostOn || miOn)
+        val modes = ArrayList<String>(3)
+        if (miOn) modes.add("小米超级岛")
+        if (fluidOn) modes.add("模块流体云")
+        if (boostOn) modes.add("OPPO 流体云")
         findViewById<TextView>(R.id.tvCloudState)?.text = when {
-            fluidOn && boostOn -> "模块流体云 + 官方流体云 已启用"
-            fluidOn -> "模块流体云 · " + FcLocal.shortState(this)
-            boostOn -> "官方流体云 · 已启用"
-            else -> "未启用"
+            modes.isEmpty() -> "未启用"
+            modes.size == 1 -> when {
+                miOn -> "小米超级岛 · " + runCatching { MiIsland.shortState(this) }.getOrElse { "已启用" }
+                fluidOn -> "模块流体云 · " + FcLocal.shortState(this)
+                else -> "OPPO 流体云 · 已启用"
+            }
+            else -> modes.joinToString(" + ") + " 已启用"
         }
     }
 }

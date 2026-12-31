@@ -15,7 +15,7 @@ import com.niunine.theme.fc.FcWatchdog
 
 /**
  * 模块流体云三级设置页（2.21.0）：原来流体云页里「模块流体云」的设置整体搬到这里。
- * 只负责模块自己读取车况、发通知这条通道；与官方流体云互相独立，可同时开启。
+ * 只负责模块自己读取车况、发通知这条通道；与 OPPO 流体云互相独立，可同时开启。
  */
 class FluidModuleActivity : UiBase() {
 

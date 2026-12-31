@@ -76,7 +76,7 @@ object ConfigBridge {
                             // 落盘一份：下次宿主冷启动时先读它，
                             // 不必等模块 App 冷启动（那条路在 stopped 状态下走不通）
                             c?.let { ConfigCache.save(it, m) }
-                            Kit.log("[config] 收到配置推送：流体云=${Config.fluidCloud} 官方流体云=${Config.officialBoost}")
+                            Kit.log("[config] 收到配置推送：模块流体云=${Config.fluidCloud} 小米超级岛=${Config.miIsland} OPPO流体云=${Config.officialBoost}")
                             // 广播是在 Binder 线程回调的，动钩子/通知要挪到主线程
                             Handler(Looper.getMainLooper()).post { Bootstrap.applyLive() }
                         }.onFailure { Kit.log("[config] 应用推送配置失败", it) }
@@ -149,6 +149,7 @@ object ConfigBridge {
         bool("killGuardAlways")
         num("forceTier")
         bool("fluidCloud")
+        bool("miIsland")
         bool("officialBoost")
         return b
     }

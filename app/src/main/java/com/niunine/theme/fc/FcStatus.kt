@@ -18,16 +18,31 @@ data class FcStatus(
     /** 距充满还差多少分钟。 */
     val minutes: Int?,
     /** 这份数据是什么时候从宿主界面读到的。 */
-    val at: Long
+    val at: Long,
+    /**
+     * 当前充电功率（瓦）。来自宿主 `battery/charging_info` 的 `data.power`，
+     * 没有或已过期就是 null —— 充电功率会随充电曲线变化，过期的功率不如不显示。
+     */
+    val powerW: Int? = null,
+    /** 上面那份功率是什么时候抓到的（用于判断新鲜度）。 */
+    val powerAt: Long = 0L,
 ) {
 
     /** 有没有任何一项能拿得出手。全 null 就什么都不发。 */
     val useful: Boolean
         get() = battery != null || (charging == true)
 
-    /** 通知标题：一眼看出在充电还是没充。 */
+    /**
+     * 通知标题：一眼看出在充电还是没充。
+     *
+     * 充电且有功率时把功率挂在标题后面（`正在充电 · 332W`）：流体云卡片正文
+     * 只有一行，还要放「续航 / 充满时间」，功率放标题既醒目又不会被截断。
+     */
     fun title(): String = when (charging) {
-        true -> "正在充电"
+        true -> {
+            val pw = validPower(powerW)
+            if (pw != null) "正在充电 · ${pw}W" else "正在充电"
+        }
         false -> "未在充电"
         null -> "车辆状态"
     }
@@ -50,5 +65,22 @@ data class FcStatus(
         }
         if (parts.isEmpty()) battery?.let { parts.add("电量 $it%") }
         return if (parts.isEmpty()) "等待车辆上报" else parts.joinToString(" · ")
+    }
+
+    companion object {
+        /** 充电功率合理上限（W）。小牛个人充电桩 / 快充都远小于这个数，超出的当脏数据丢掉。 */
+        const val MAX_POWER_W = 5000
+
+        /**
+         * 功率新鲜度窗口。
+         *
+         * 宿主只在充电详情页打开时才会高频拉 `charging_info`，退到后台后功率就不会再更新。
+         * 充电功率会随充电曲线变化，拿十分钟前的功率冒充「当前功率」就是假数据，
+         * 所以超过这个窗口就撤掉功率，只保留仍然可信的续航/充满时间。
+         */
+        const val POWER_FRESH_MS = 5 * 60 * 1000L
+
+        /** 只接受 1..MAX_POWER_W 的整数瓦数，其余（0 / -1 / 99999）一律当没有。 */
+        fun validPower(w: Int?): Int? = w?.takeIf { it in 1..MAX_POWER_W }
     }
 }

@@ -32,6 +32,22 @@ class GuardEntry : XposedModule() {
     }
 
     override fun onPackageLoaded(param: PackageLoadedParam) {
+        /*
+         * 2.26.0：SystemUI 进程只装「焦点通知放行钩子」（见 SystemUiHook）。
+         * HyperOS 4 的超级岛在 SystemUI 插件里还有一道在线鉴权/签名白名单，
+         * 不放行的话第三方应用的岛数据会被 SystemUI 摘掉。这里不装主题/守卫，
+         * 也不等 Application，最小侵入；非小米系统里目标类不存在，钩子自动空转。
+         */
+        if (param.packageName == SYSTEMUI) {
+            val proc = Kit.processName()
+            if (proc.isNotEmpty() && proc != SYSTEMUI) {
+                Kit.log("[sysui] 跳过子进程 $proc")
+                return
+            }
+            if (!Kit.installed.compareAndSet(false, true)) return
+            SystemUiHook.start(ModernHooker(this), param.defaultClassLoader)
+            return
+        }
         if (param.packageName != TARGET) return
 
         // 小牛有 :push / :ble 等子进程。子进程里装钩子既无意义又增加暴露面。
@@ -54,6 +70,7 @@ class GuardEntry : XposedModule() {
 
     private companion object {
         const val TARGET = "com.niu.cloud"
+        const val SYSTEMUI = "com.android.systemui"
     }
 }
 

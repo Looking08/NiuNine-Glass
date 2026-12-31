@@ -106,8 +106,31 @@ android {
         // 把 CarInfoAndStateLayout 的背景重新设回品牌蓝渐变（2668px），该层 z=6dp
         // 会盖住标题栏/大数字/车模/卡片。改为不再依赖 markOnce，每次 paint + 每帧
         // 绘制前纠偏（vCarInfo）强制清空该背景。
-        versionCode = 41
-        versionName = "2.22.4"
+        // 2.23.0：充电上岛实时显示充电功率与预计剩余时间 —— 新增 hook 宿主
+        // 「v5/service/battery/charging_info」（data.power 瓦 / remaining_time 小时），
+        // 修正 index_info 的 leftTime 按小时浮点解析（"1.8" → 108 分钟），
+        // 标题「正在充电 · 332W」，功率 5 分钟过期自动隐藏。
+        // 2.24.0：新增第三种充电上岛模式「小米超级岛」（HyperOS 3+）：按小米官方
+        // 超级岛模板给通知挂 miui.focus.param（大岛图文+进度文本、小岛环形进度、
+        // ticker/AOD、拖拽分享、打开按钮）；非 HyperOS 自动退回模块流体云卡片。
+        // 2.25.0：OPPO 流体云（官方充电胶囊）合入：宿主进程内直调 OPPO 车联 SDK
+        // 初始化入口 + 充电期间保底闹钟，设置页可手动唤醒官方卡片。
+        // 2.26.0：HyperOS 4 焦点通知在线鉴权放行（SystemUiHook，需在 LSPosed 作用域
+        // 额外勾选系统界面）；「从2.24重新合入 OPPO 流体云」。
+        // 2.26.1：展开态超级岛去掉重复的第二层；状态栏/通知/按钮图标换成小牛电动图标。
+        // 2.26.2：主页「流体云」改名「充电上岛」、「官方流体云」改名「OPPO 流体云」，
+        // 删除 2.26.0 里临时加的意图共享 OPPO 流体云（保留直调入口）。
+        // 2.27.0：Dock 按参考模块 mmliquidglass 整套重构 —— 外层玻璃改 RenderNode +
+        // RenderEffect 栈（模糊 4dp + 饱和 1.5 → 24dp 边缘折射带 AGSL 透镜 → wash/描边/
+        // 按压 bloom）；子胶囊静止只留极淡染色并重画选中页签，按住才切透镜（页面背景
+        // 采样 + 页签放大 1.1× 重画 + 7 采样色散 + 内阴影）；拖拽改五弹簧（1.0/1000、
+        // 0.5/300、press 1.0/1000、scale 0.6|0.7/250；按住 78/56、整条 dock 生长
+        // 1+8dp/胶囊宽、速度拉伸 ±20%、到位才回落）；删除 DockLensView / GlassShader。
+        // 2.27.1：Dock 圆头与子胶囊同心 —— 页签列左右各内缩 12dp（= 半径差 37−25dp），
+        // 子胶囊宽 74dp，停在最左/最右页签时与玻璃端头是等宽 12dp 月牙缝；同时修正
+        // 玻璃胶囊 midline 2dp 偏移（bottomMargin 允许 −2dp），上下留白同为 12dp。
+        versionCode = 49
+        versionName = "2.27.1"
     }
 
     /*

@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  小米超级岛三级设置页（2.24.0）：
+  开关 miIsland + 系统能力状态 + 测试按钮 + 通知/焦点通知权限入口。
+-->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg"
+    android:fillViewport="true"
+    android:overScrollMode="never">
+
+    <LinearLayout
+        android:id="@+id/content"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingBottom="22dp">
+
+        <LinearLayout
+            android:id="@+id/header"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingStart="16dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="22dp"
+            android:paddingBottom="14dp">
+
+            <TextView
+                android:id="@+id/btnBack"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:gravity="center"
+                android:clickable="true"
+                android:focusable="true"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:text="‹"
+                android:textColor="@color/text_main"
+                android:textSize="26sp" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tvWordmark"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="NiuNine"
+                    android:textColor="@color/text_main"
+                    android:textSize="24sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvSubtitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:text="小米超级岛 · HyperOS 3"
+                    android:textColor="@color/text_sub"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- ================= 状态 / 开关 ================= -->
+        <LinearLayout style="@style/Card" android:layout_marginTop="8dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    style="@style/CardTitle"
+                    android:layout_weight="1"
+                    android:text="小米超级岛" />
+
+                <TextView
+                    android:id="@+id/tvIslandBadge"
+                    style="@style/Badge"
+                    android:text="读取中" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvIslandState"
+                style="@style/Hint"
+                android:layout_marginTop="6dp"
+                android:text="读取中…" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="12dp"
+                android:background="@color/line" />
+
+            <Switch
+                android:id="@+id/swMiIsland"
+                style="@style/RowSwitch"
+                android:layout_marginTop="6dp"
+                android:text="启用小米超级岛（充电时自动上岛）" />
+
+            <TextView
+                style="@style/Hint"
+                android:layout_marginTop="2dp"
+                android:text="按小米官方《超级岛开发指南》接入：充电时把真实电量、续航、充电功率和充满时间显示成状态栏超级岛（大岛环形进度 + 小岛图标 + 息屏 + 拖拽分享）。\n\n需要两件事：① 系统是小米 HyperOS 3 及以上，并在系统设置里给本应用开启「焦点通知」权限；② 在 LSPosed 作用域里除了小牛电动，再勾选「系统界面」（com.android.systemui）——HyperOS 4 对第三方焦点通知还有一道在线鉴权，模块会在 SystemUI 里为 NiuNine 单独放行。其他系统会自动退回模块流体云卡片。改完需要重开小牛电动并重启一次系统界面才生效。" />
+        </LinearLayout>
+
+        <!-- ================= 测试 ================= -->
+        <LinearLayout style="@style/Card" android:layout_marginTop="10dp">
+
+            <TextView
+                style="@style/CardTitle"
+                android:text="试一下（小米超级岛）" />
+
+            <TextView
+                style="@style/Hint"
+                android:layout_marginTop="4dp"
+                android:text="立刻发一张演示超级岛，不用等真的充电。内容会标注「测试」，30 秒后自动消失，不会顶掉真实的岛。" />
+
+            <TextView
+                android:id="@+id/btnIslandTest"
+                style="@style/BtnPrimary"
+                android:layout_marginTop="14dp"
+                android:text="发一张测试超级岛" />
+        </LinearLayout>
+
+        <!-- ================= 权限 ================= -->
+        <LinearLayout style="@style/Card" android:layout_marginTop="10dp">
+
+            <TextView
+                style="@style/CardTitle"
+                android:text="权限" />
+
+            <TextView
+                style="@style/Hint"
+                android:layout_marginTop="4dp"
+                android:text="超级岛由本模块发出，所以授权在本应用：系统设置 → 通知和控制中心 → 应用通知设置 → NiuNine → 允许通知并打开「焦点通知」。没开焦点通知时，系统会忽略超级岛参数、把这条通知显示成普通常驻通知。" />
+
+            <TextView
+                android:id="@+id/btnIslandNotify"
+                style="@style/BtnGhost"
+                android:layout_marginTop="14dp"
+                android:text="打开本应用通知设置" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvFooter"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:layout_marginStart="26dp"
+            android:layout_marginEnd="26dp"
+            android:gravity="center"
+            android:lineSpacingExtra="3dp"
+            android:textColor="@color/text_hint"
+            android:textSize="10.5sp" />
+    </LinearLayout>
+</ScrollView>

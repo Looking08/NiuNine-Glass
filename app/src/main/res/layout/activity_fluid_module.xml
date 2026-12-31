@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   模块流体云三级设置页（2.21.0）：原来流体云页里的「模块流体云」设置整体搬到这里。
-  只负责模块自己读取车况、发通知这条通道；与官方流体云互相独立，可同时开启。
+  只负责模块自己读取车况、发通知这条通道；与 OPPO 流体云互相独立，可同时开启。
 -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/root"
@@ -108,7 +108,7 @@
             <TextView
                 style="@style/Hint"
                 android:layout_marginTop="2dp"
-                android:text="模块自己读取小牛车况、自己发通知，不联网、不猜数。改完需要重开小牛电动才生效。可与官方流体云同时开启。" />
+                android:text="模块自己读取小牛车况、自己发通知，不联网、不猜数。改完需要重开小牛电动才生效。可与 OPPO 流体云同时开启。" />
         </LinearLayout>
 
         <!-- ================= 测试 ================= -->

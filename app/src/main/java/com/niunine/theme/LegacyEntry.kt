@@ -31,6 +31,13 @@ class LegacyEntry : IXposedHookLoadPackage, IXposedHookZygoteInit {
     }
 
     override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
+        // 2.26.0：SystemUI 进程只装焦点通知放行钩子（见 SystemUiHook），不走 Bootstrap
+        if (lpparam.packageName == SYSTEMUI) {
+            if (!Kit.installed.compareAndSet(false, true)) return
+            runCatching { XposedBridge.log("[NiuNine] legacy 入口接管 systemui 焦点通知放行") }
+            SystemUiHook.start(LegacyHooker(), lpparam.classLoader)
+            return
+        }
         if (lpparam.packageName != TARGET) return
 
         Thread({
@@ -46,6 +53,7 @@ class LegacyEntry : IXposedHookLoadPackage, IXposedHookZygoteInit {
 
     private companion object {
         const val TARGET = "com.niu.cloud"
+        const val SYSTEMUI = "com.android.systemui"
     }
 }
 

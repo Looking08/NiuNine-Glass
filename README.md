@@ -1,4 +1,4 @@
-**⬇️ 下载 APK：[NiuNineGlass-2.22.4.apk](https://github.com/Looking08/NiuNine-Glass/releases/download/v2.22.4/NiuNineGlass-2.22.4.apk)（[全部发行版](https://github.com/Looking08/NiuNine-Glass/releases)）**
+**⬇️ 下载 APK：[NiuNineGlass-2.27.1.apk](https://github.com/Looking08/NiuNine-Glass/releases/download/v2.27.1/NiuNineGlass-2.27.1.apk)（[全部发行版](https://github.com/Looking08/NiuNine-Glass/releases)）**
 
 # NiuNine Glass
 
@@ -8,7 +8,7 @@
 
 | 项目 | 当前状态 |
 |---|---|
-| 模块版本 | **v2.22.4**（versionCode 41） |
+| 模块版本 | **v2.27.1**（versionCode 49） |
 | 实测宿主 | 小牛电动 **5.22.2**（`com.niu.cloud`，网易易盾加固）· PJZ110 · Android 16（API 36） |
 | 支持系统 | **Android 14+**（实测 Android 16 / API 36；使用 AGSL 液态玻璃，失败自动回退） |
 | 框架 | LSPosed（Modern API 102 / 经典 Xposed API 82 均可） |
@@ -20,7 +20,7 @@
 
 ![NiuNine Glass 实机效果 · 车况页](docs/images/preview.jpg)
 
-> 实机截图：上半屏是**主题层**（九号视觉：页面底色、16dp 圆角卡片、标题栏、自绘按钮、MiSans 字体、九号文案），底部是**液态玻璃 Dock**（玻璃胶囊 + 灰色实心选中子胶囊 + 页签）。
+> 实机截图：上半屏是**主题层**（九号视觉：页面底色、16dp 圆角卡片、标题栏、自绘按钮、MiSans 字体、九号文案），底部是**液态玻璃 Dock**（悬浮玻璃胶囊 + 选中子胶囊 + 四个页签）。
 
 **目前主题、Dock、流体云三块的优化都还不太好，欢迎大家来 PR：**
 
@@ -30,14 +30,13 @@
 
 ![Dock 静止与按住状态](docs/images/dock-states.png)
 
-> 左：静止状态（选中「车况」子胶囊）｜右：按住子胶囊，冒出半圆矩形放大透镜
+> 左：静止状态（选中「车况」子胶囊，仅一层极淡的染色底 + 选中页签原样重画）｜右：按住子胶囊，整条 dock 微微生长，子胶囊放大成透镜并重画放大的页签
 
-按住并拖动**子胶囊**可以左右切换页签；按住时它会放大成一颗半圆矩形的玻璃透镜（放大镜 + 折射 + 色散彩边）。
-松手后弹簧吸附到最近的页签。
+按住并拖动**子胶囊**可以左右切换页签；按住时子胶囊随按压弹簧放大（78/56），透镜内实时采样页面背景并做 7 采样色散，松手弹簧吸附到最近的页签并切换页面。
 
 ---
 
-## 功能一览（v2.22.4）
+## 功能一览（v2.27.1）
 
 ### 1. 主题层：九号出行视觉
 
@@ -51,36 +50,40 @@
 
 ### 2. 液态玻璃 Dock
 
-层级自上而下：
+层级自上而下（2.27.0 起照参考模块 `mmliquidglass` 重构，与它完全一致）：
 
 ```
 DockTouchOverlay   透明触摸层（只做手势 / 点击转发，不画像素）
-DockLensView       按住时冒出的放大透镜（半圆矩形、折射、色散彩边）
+DockDropletView    选中子胶囊：按住时自己就是透镜（页面背景 + 页签放大重画 + 7 采样色散 + 内阴影）
 BottomBarLayout    宿主四个页签（透明底，图标/文字，点击事件原样透传）
-DockDropletView    选中子胶囊：灰色实心、完整半圆矩形、跟手/吸附
-DockGlassView      外层悬浮玻璃胶囊（真背景采样 + AGSL 折射/色散/内高光）
+DockGlassView      外层悬浮玻璃胶囊（RenderNode 录页面 → 模糊 4dp + 饱和 1.5 → 24dp 折射带透镜）
 （页面内容）        从玻璃后面透出
 ```
 
-- **悬浮胶囊**：默认宽 320dp、离底 16dp（`Config.dockWidthDp / dockRaiseDp` 可调）。
-- **玻璃材质**：`RuntimeShader`（AGSL）实时采样页面内容并做折射、7 采样色散、内缘高光与柔和投影；整块玻璃是**半圆矩形**（两端完整半圆，中间平行）。
-- **自动降级**：在支持范围（Android 14+）内走 `LIQUID`（AGSL）；着色器编译失败时自动回退 `BLUR`（金字塔模糊位图）或 `FROST`（半透明磨砂），不会崩。
-- **两档采样**：滚动时低分辨率采样（约 0.16×）保证跟手，停稳后自动重抓高清（约 0.45×），静止时清晰无马赛克。
-- **子胶囊**：完整半圆矩形、弹簧动画；可按住左右拖动换页签，松手欠阻尼过冲 + 速度保留。
-- **透镜**：按住子胶囊时整体等比放大 1.5×，同样是半圆矩形（取代之前的圆形"玻璃球"）。
-- **重内容页面**（如牛市页的 X5 WebView）：滚动时改为按滚动偏移平移缓存的模糊位图，不整页重抓，避免掉帧；停稳后补抓高清。
-- **点击透传**：页签点击、涟漪、埋点全部走宿主原生路径，模块不抢事件。
+- **悬浮胶囊**：默认宽 320dp、离底 16dp（`Config.dockWidthDp / dockRaiseDp` 可调）。四个页签列左右各内缩 12dp（= 半径差 37dp − 25dp），子胶囊跟着变宽 74dp，与玻璃两端圆弧**同心**：子胶囊停在最左/最右页签时，与玻璃圆头之间是一条等宽 12dp 的月牙缝，上下留白同样 12dp。
+- **玻璃材质**：把页面内容按屏幕坐标录进 `RenderNode`，交给 GPU 的 `RenderEffect` 链：模糊 4dp + 饱和 1.5 → 圆角矩形 SDF 透镜（只在边缘 24dp 折射带弯折，中间直通），再叠 40% 容器色 wash（`#F2F2F7` / `#2C2C2E`）与 1dp 描边（`#2EFFFFFF` / `#1FFFFFFF`），按压时叠加 6% 白色 Plus wash + 12% 径向 bloom。整条玻璃是**半圆矩形**（两端完整半圆，中间平行）。
+- **自动降级**：Android 13+（API 33）走 `RuntimeShader` + `RenderEffect`；低版本或着色器编译失败时自动回退为半透明实体胶囊 + 描边，不会崩。
+- **子胶囊**：跟参考实现 `DropletPanel` 一致 —— 静止时只画一层极淡染色（昼 5% 黑 / 夜 10% 白）并把选中页签原样重画在上面；按住时（press 弹簧）才切换成透镜：采样页面背景 → 40% 胶囊 wash → 嵌入同一套玻璃材质 → 页签行副本（每个页签绕自身中心放大 1.1×、未选中页签用选中色 SRC_ATOP 重着色）→ 7 采样色散透镜（`chromaticAberration = 0.5`）→ 1dp 描边与 8dp 内阴影。
+- **五弹簧手感**（与参考 `DropletDragController` / KernelSU `DampedDragAnimation` 同参数）：位置 `spring(1.0, 1000)`、速度 `spring(0.5, 300)`、按压 `spring(1.0, 1000)`、scaleX `spring(0.6, 250)`、scaleY `spring(0.7, 250)`；按住时子胶囊放大到 78/56，整条 dock（玻璃 + 页签 + 子胶囊）同步生长 `1 + 8dp / 胶囊宽`，拖动时按速度拉伸（±20% 上限），松手等位置到位（2.5% 阈值）才回落。
+- **点击透传**：页签点击、涟漪、埋点全部走宿主原生路径，模块不抢事件；短按在触摸层内合成一对 DOWN/UP 派发给底栏，再按落点驱动子胶囊过去。
 
-### 3. 流体云（可选，默认关）
+### 3. 充电上岛（原「流体云」，2.26.2 改名；可选，默认关）
 
-老用户提到的"我们写的流体云"，现在拆成两条互相独立、**可同时开启**的通道：
+老用户提到的"我们写的流体云"，现在拆成三条互相独立、**可同时开启**的通道：
 
-- **模块流体云**（`fluidCloud`）：模块读取车况状态、自己发通知——ColorOS 上以流体云胶囊展示，**小米（HyperOS / MIUI）等其它系统也可以用这条通道**。含看门狗闹钟、新鲜度上限、去重，避免旧状态无限续命。
-- **官方流体云**（`officialBoost`）：**仅适用于 OPPO / ColorOS 系统**。在宿主进程内直调 OPPO 车联 SDK 初始化入口，让**官方**充电胶囊出现；充电期间 15 分钟闹钟保底唤醒。设置页有「**手动唤醒官方卡片**」按钮，无需等充电。
-- 两者在设置页里是三级菜单：`流体云 → 模块流体云 / 官方流体云`，各进各的详情页。
+- **模块流体云**（`fluidCloud`）：模块读取车况状态、自己发通知——ColorOS 上以 Android 16 Live Update 流体云胶囊展示。含看门狗闹钟、新鲜度上限、去重，避免旧状态无限续命。充电时实时显示**充电功率**（取自宿主 `battery/charging_info`，标题如「正在充电 · 332W」）与**预计剩余时间**（`leftTime` / `remaining_time` 小时换算为「约 1h48m 充满」），功率超过 5 分钟未更新自动隐藏，不展示过期数值。
+- **OPPO 流体云**（`officialBoost`，2.26.2 前叫「官方流体云」）：**仅适用于 OPPO / ColorOS 系统**。在宿主进程内直调 OPPO 车联 SDK 初始化入口，让**官方**充电胶囊出现；充电期间 15 分钟闹钟保底唤醒。设置页有「**手动唤醒官方卡片**」按钮，无需等充电。
+- **小米超级岛**（`miIsland`，2.24.0 新增，2.26.0 适配 HyperOS 4）：按小米官方《超级岛开发指南》（pId=2131）与《小米超级岛通知模板库》接入，**HyperOS 3 及以上**把充电状态渲染成状态栏超级岛。宿主读到的同一份真实车况（电量 / 续航 / 充电功率 / 充满时间）会同时喂给：
+  - **大岛**：A 区图文组件 1（小牛电动 App 图标 + 电量大字 + 「约 1h48m 充满」）+ B 区进度文本组件（环形进度 = 电量、功率大字、续航小字）；状态栏胶囊与展开卡片同样用小牛图标替代了原来的闪电徽标；
+  - **小岛**：环形进度 + 闪电图标（纯图标，电量一眼可见）；
+  - **状态栏 / 息屏**：`充电中 32% · 320W`；
+  - **焦点通知 / 通知栏**：标题「正在充电 · 320W」、正文「续航 58km · 约 1h48m 充满」，右侧小牛图标按钮点按打开小牛；支持拖拽分享。展开超级岛只显示一层（2.26.1 去掉了重复的 `hintInfo` 第二层）。
+  - 没开焦点通知权限时退化为普通常驻通知；非 HyperOS 设备自动退回模块流体云卡片；与模块流体云同时开时只显示一条通知，不叠加。
+  - **HyperOS 4 补充**：系统对第三方焦点通知多了一道在线鉴权（XMS scope），未授权会直接把岛摘掉。模块自带 `SystemUiHook`，在 `com.android.systemui` 进程里对 `miui.systemui.notification.NotificationSettingsManager` 与 `focus.SignatureChecker` 放行本包，**需在 LSPosed 作用域里额外勾选「系统界面」（`com.android.systemui`）**。已在 HyperOS 4（Android 17）虚拟机实测：鉴权通过、状态栏胶囊（`68% … 320W 续航 45km`）与下拉通知栏展开卡片均正常显示，30 秒测试卡自动销岛。
+- 三者在设置页里是二级菜单：主页「**充电上岛**」→ 模块流体云 / OPPO 流体云 / 小米超级岛，各进各的详情页。
 
-> 📌 **系统怎么选**：「官方流体云」是给 **OPPO（ColorOS）** 系统用的；**小米（HyperOS / MIUI）等其它系统请用「模块流体云」**。
-> 流体云发通知需要模块 App 的通知权限。
+> 📌 **系统怎么选**：「OPPO 流体云」是给 **OPPO（ColorOS）** 系统用的；**小米 HyperOS 3+ 用「小米超级岛」**（没有岛能力时自动退回模块流体云）；**其它系统用「模块流体云」**。
+> 流体云 / 超级岛发通知都需要模块 App 的通知权限；小米超级岛还需要在系统设置里给本应用打开「焦点通知」；HyperOS 4 还需给模块勾选「系统界面」作用域。
 
 ### 4. 稳定性与易盾加固适配
 
@@ -107,8 +110,8 @@ DockGlassView      外层悬浮玻璃胶囊（真背景采样 + AGSL 折射/色�
 | **宿主 App** | 小牛电动 `com.niu.cloud`，实测版本 **5.22.2**（5.19+ 大致可用，不同版本类名/结构变化可能导致部分规则失效） |
 | **Android 版本** | 模块目前支持 **Android 14+**（实测 Android 16 / API 36） |
 | **CPU 架构** | arm64-v8a（native 守卫库只打 arm64；其它架构上守卫能力不可用，主题层仍然生效） |
-| **流体云系统** | 「官方流体云」仅 OPPO / ColorOS 系统可用；小米等其它系统请使用「模块流体云」 |
-| **作用域** | **只勾选「小牛电动」（`com.niu.cloud`）**，不要勾系统框架 |
+| **充电上岛系统** | 「OPPO 流体云」仅 OPPO / ColorOS 系统可用；小米 HyperOS 3+ 可用「小米超级岛」（无岛能力时自动退回模块流体云）；其它系统用「模块流体云」 |
+| **作用域** | 必选 **「小牛电动」（`com.niu.cloud`）**；启用「小米超级岛」且系统为 HyperOS 4 时需**额外勾选「系统界面」（`com.android.systemui`）**（模块在那里放行焦点通知鉴权），不要勾系统框架 |
 | **隐藏 Root（可选）** | 建议配 Shamiko 或 DenyList 隐藏 root/框架痕迹，减少加固检测带来的闪退概率 |
 | **通知权限（可选）** | 仅在启用流体云时需要；模块设置页有授权入口与电池优化白名单入口 |
 
@@ -118,9 +121,9 @@ DockGlassView      外层悬浮玻璃胶囊（真背景采样 + AGSL 折射/色�
 
 ## 安装与使用
 
-1. 安装 `release/NiuNineGlass-2.22.4.apk`（或自行构建，见文末「构建」）。
+1. 安装 `release/NiuNineGlass-2.27.1.apk`（或自行构建，见文末「构建」）。
 2. 打开 **LSPosed 管理器 → 模块 → 启用 NiuNine Glass**。
-3. 在模块的「作用域」里只勾选 **小牛电动（`com.niu.cloud`）**。
+3. 在模块的「作用域」里勾选 **小牛电动（`com.niu.cloud`）**；用「小米超级岛」且系统为 HyperOS 4 时，再勾上 **系统界面（`com.android.systemui`）**（改完重开小牛电动并重启一次系统界面）。
 4. （建议）配置 Shamiko / DenyList 隐藏 root 痕迹。
 5. 强制停止小牛电动，重新打开。
 6. 首次启动右上角会飘一个几秒的「**已注入**」小角标（仅用于确认注入成功，1.8 秒后自动消失，可在设置里关闭）。
@@ -130,7 +133,7 @@ DockGlassView      外层悬浮玻璃胶囊（真背景采样 + AGSL 折射/色�
 模块 App 首页只有两张卡片，点进去是完整设置：
 
 - **主题优化**：总开关 `enableTheme`、圆角抬升、悬浮玻璃（Dock）、玻璃强度 0–100 滑杆、MiSans 字体、九号文案。
-- **流体云**：二级页 → **模块流体云**（开关/状态/通知权限/电池优化/测试）与 **官方流体云**（开关/**手动唤醒官方卡片**）。
+- **充电上岛**：二级页 → **模块流体云**（开关/状态/通知权限/电池优化/测试）、**OPPO 流体云**（开关/**手动唤醒官方卡片**）、**小米超级岛**（开关/系统与焦点权限状态/测试/通知设置）。
 
 > 主题类改动需要**重开小牛电动**后生效；流体云开关同理（数据源在宿主进程）。
 
@@ -141,22 +144,29 @@ DockGlassView      外层悬浮玻璃胶囊（真背景采样 + AGSL 折射/色�
 | 区域 | 主要代码 | 作用 |
 |---|---|---|
 | 主题层 | `Theming.kt`、`UiKit.kt`、`NineFont.kt`、`Skin.kt`、`NineTokens.kt`、`ResProxy.kt` | 遍历视图树、改颜色/圆角/文案/字体、重排车况页 |
-| Dock 玻璃 | `DockGlassView.kt`、`GlassShader.kt` | 背景采样、AGSL 着色器、降级档位、投影 |
-| Dock 形状 | `NineTokens.kt`（`DOCK_PILL_SHAPE` / `DROPLET_PILL_SHAPE` / `LENS_W_RATIO`） | 半圆矩形/圆角矩形切换、尺寸比例 |
-| 子胶囊 | `DockDropletView.kt`、`DropletDragController.kt` | 灰色实心子胶囊、拖动、弹簧、吸附 |
-| 透镜 | `DockLensView.kt` | 按住放大镜、条带缓存、按住折射/色散渲染 |
-| Dock 布局与交互 | `DockController.kt`、`DockTouchOverlay.kt` | 挂载层级、几何尺寸、点击转发 |
-| 流体云 | `fc/`（`FcEngine`、`FcWatchdog`、`OcsBoost` 等） | 两条流体云通道 |
+| Dock 玻璃 | `DockGlassView.kt`、`ViewGeom.kt` | 页面内容录入 `RenderNode`、AGSL 透镜/高光/内阴影着色器、`RenderEffect` 链、投影与降级 |
+| 子胶囊（含透镜） | `DockDropletView.kt`、`DropletDragController.kt` | 静止染色 + 选中页签重画、按压透镜（背景采样 + 页签放大重画 + 色散 + 内阴影）、五弹簧拖动与吸附 |
+| Dock 布局与交互 | `DockController.kt`、`DockTouchOverlay.kt` | 挂载层级（玻璃 → 页签 → 子胶囊 → 触摸层）、几何尺寸、点击转发 |
+| 充电上岛 | `fc/`（`FcEngine`、`FcWatchdog`、`OcsBoost`、`MiIsland`、`FcRemote`/`FcIntake` 等） | 三条充电上岛通道 |
+| 系统界面侧放行 | `SystemUiHook.kt` | HyperOS 4 焦点通知鉴权放行（在 `com.android.systemui` 进程内 hook） |
 | 稳定性 | `Bootstrap.kt`、`GuardEntry.kt`、`NativeGuard.kt`、`Kit.kt` | 启动流程、验证拦截、看门狗、日志 |
-| 设置界面 | `ui/`（`SettingsActivity`、`ThemeActivity`、`FluidActivity`、`FluidModuleActivity`、`FluidOfficialActivity`） | 模块 App 全部页面 |
+| 设置界面 | `ui/`（`SettingsActivity`、`ThemeActivity`、`FluidActivity`、`FluidModuleActivity`、`FluidOfficialActivity`、`FluidIslandActivity`） | 模块 App 全部页面 |
 
-**Dock 形状相关常量**集中在 `NineTokens.kt`，改形状不用动绘制代码：
+**Dock 形状与材质参数**（2.27.0 起与参考模块 `mmliquidglass` 同参数，集中在 `DockGlassView.kt` / `DockDropletView.kt` / `DropletDragController.kt` 的 `companion object`）：
 
 ```kotlin
-const val DOCK_PILL_SHAPE = true       // true = 玻璃胶囊两端完整半圆
-const val DROPLET_PILL_SHAPE = true    // true = 子胶囊/透镜两端完整半圆
-const val LENS_W_RATIO = 1.5f          // 透镜相对选中胶囊的等比放大倍数
-const val DOCK_SEL_RATIO = 1.45f       // 选中胶囊宽高比
+// DockGlassView（外层玻璃）
+const val REFRACTION_DP = 24f     // 边缘折射带宽度，位移 -24dp
+const val BLUR_DP = 4f            // 背景模糊半径
+const val SATURATION = 1.5f       // 背景饱和
+// DockDropletView（子胶囊 / 透镜）
+const val REFRACTION_DP = 10f     // 透镜折射带（另有 0.18×高 的 contentSafe 限制）
+const val AMOUNT_DP = 14f         // 透镜最大位移
+const val ABERRATION = 0.5f       // 7 采样色散强度
+const val TAB_ZOOM = 0.1f         // 透镜内页签放大
+// DropletDragController（五弹簧）
+PRESSED_SCALE = 78f / 56f         // 按住时子胶囊放大到 78/56
+PILL_GROWTH_DP = 8f               // 按住时整条 dock 生长 8dp 的比例基准
 ```
 
 ---
@@ -191,10 +201,10 @@ const val DOCK_SEL_RATIO = 1.45f       // 选中胶囊宽高比
 2. **加固对抗具有对抗性**：不能保证所有系统/所有版本 100% 不闪退；提供安全模式与禁用开关兜底。
 3. **九号是 5 个页签，小牛是 4 个**：没有强行加第五个 tab（要动 FragmentManager 与索引，风险过高），只对齐视觉规格。
 4. **图标没换成九号图标**：九号用 Lottie、小牛是 mipmap，结构不兼容；仅做了配色/形状对齐。
-5. **官方流体云**仅适用于 OPPO / ColorOS 系统；小米（HyperOS / MIUI）等其它系统请使用**模块流体云**。
+5. **OPPO 流体云**仅适用于 OPPO / ColorOS 系统；**小米超级岛**适用于小米 HyperOS 3+（并需给本应用开启「焦点通知」权限；HyperOS 4 还需给模块勾选「系统界面」作用域），其它系统会自动退回**模块流体云**，不会报错也不会空白。
 6. **深色模式** 部分子页面配色仍在逐页补齐。
-7. 玻璃在 **SurfaceView/地图区域** 上方采样会拿不到内容（软件画布限制），会退化为半透明磨砂。
-
+7. 玻璃背景按屏幕坐标把页面 View 录进 `RenderNode` 再交给 GPU：**SurfaceView / 独立 Surface 的地图内容** 不在 View 绘制树里，录不到，那一段会显示页面底色；拿不到页面内容或着色器不可用时整体降级为半透明实体胶囊。
+8. **小米超级岛**遵循官方公开接口（`miui.focus.param`），已在 HyperOS 4（Android 17）虚拟机验证出岛与销岛；HyperOS 4 日志里会有系统侧 `PromotedNotificationParamUtils.isNotificationPromotedOngoing` 的 NPE 警告，不影响岛显示。不同 HyperOS 版本渲染细节可能略有差异。
 ---
 
 ## 构建
@@ -226,7 +236,7 @@ gradle :app:assembleRelease
 
 - 🎨 **主题层**：暗色模式覆盖、更多页面卡片规则、九号配色对齐、自绘控件、字体与图标风格。
 - 🧊 **Dock**：弹簧参数、玻璃着色器参数、低端机帧率优化、不同分辨率/机型适配、滚动采样策略。
-- ☁️ **流体云**：通知时机与保活、官方流体云在 ColorOS 各版本的兼容性、模块流体云在小米等系统的显示效果、设置页易用性。
+- ☁️ **流体云**：通知时机与保活、OPPO 流体云在 ColorOS 各版本的兼容性、模块流体云在小米等系统的显示效果、设置页易用性。
 - 📱 **兼容性**：适配其它小牛版本 / 机型 / 分辨率 / 平板；补规则到 `Theming.kt`、`NineTokens.kt`。
 - 🧩 **工程化**：把形状/颜色做成可配置项、加测试控制台、补充文档与英文 README。
 - 🐛 **Bug 修复**：任何能复现的问题，请附 **机型 + 系统版本 + 小牛版本 + `niunine.log` 关键行**（不要贴含账号/位置隐私的完整截图）。

@@ -9,7 +9,7 @@ import com.niunine.theme.ConfigBridge
 import com.niunine.theme.R
 
 /**
- * 官方流体云三级设置页（2.21.0）。
+ * OPPO 流体云三级设置页（2.21.0 起叫「官方流体云」，2.26.2 改名 OPPO 流体云）。
  *
  * 设置项：
  *   - 开关 officialBoost：充电时自动唤醒官方 OPPO 车联 SDK 初始化 + 闹钟保底；
@@ -25,7 +25,7 @@ class FluidOfficialActivity : UiBase() {
 
     override fun layout() = R.layout.activity_fluid_official
 
-    override fun subtitle() = "官方流体云 · 唤醒官方车联卡片"
+    override fun subtitle() = "OPPO 流体云 · 唤醒官方车联卡片"
 
     override fun afterView() {
         bindOfficialBoost()

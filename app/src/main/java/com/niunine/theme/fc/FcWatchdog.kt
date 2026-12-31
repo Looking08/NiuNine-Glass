@@ -71,9 +71,10 @@ object FcWatchdog {
         }
     }
 
-    /** 与 FluidActivity 里开关读的是同一份 prefs（名字必须是 config）。 */
+    /** 与 FluidActivity 里开关读的是同一份 prefs（名字必须是 config）。模块流体云或小米超级岛任一开着都算启用。 */
     private fun enabled(ctx: Context): Boolean = runCatching {
-        ctx.getSharedPreferences("config", Context.MODE_PRIVATE).getBoolean("fluidCloud", false)
+        val sp = ctx.getSharedPreferences("config", Context.MODE_PRIVATE)
+        sp.getBoolean("fluidCloud", false) || sp.getBoolean("miIsland", false)
     }.getOrDefault(false)
 
     /**
@@ -181,7 +182,9 @@ object FcWatchdog {
      * 从落盘状态里重发一次通知。只有**确实在充电**、且那份读数的 `at`
      * 距今不超过 [STORED_FRESH_MS] 才发；否则什么都不做（宁可不显示）。
      *
-     * 落盘格式见 FcLocal.show：`battery|charging|rangeKm|minutes|at|postedAt`。
+     * 落盘格式见 FcLocal.show：
+     * `battery|charging|rangeKm|minutes|at|postedAt|powerW|powerAt`。
+     * 兼容旧版前 6 段（没有功率）的记录。
      */
     private fun repostFromStore(ctx: Context): Boolean {
         val sp = ctx.getSharedPreferences("fc_state", Context.MODE_PRIVATE)
@@ -192,14 +195,23 @@ object FcWatchdog {
         val at = p[4].toLongOrNull() ?: 0L
         val now = System.currentTimeMillis()
         if (!charging || at <= 0L || now - at > STORED_FRESH_MS) return false
+        // 功率只在「抓到它的那一刻起 5 分钟内」可信 —— 充电功率随曲线变化，
+        // 看门狗续期不能把半小时前的功率当成当前功率重新挂出来。
+        val rawPower = p.getOrNull(6)?.toIntOrNull()
+        val rawPowerAt = p.getOrNull(7)?.toLongOrNull() ?: 0L
+        val power = FcStatus.validPower(rawPower)?.takeIf {
+            rawPowerAt > 0L && now - rawPowerAt <= FcStatus.POWER_FRESH_MS
+        }
         val st = FcStatus(
             battery = p[0].toIntOrNull()?.takeIf { it in 0..100 },
             charging = true,
             rangeKm = p[2].toIntOrNull()?.takeIf { it >= 0 },
             minutes = p[3].toIntOrNull()?.takeIf { it >= 0 },
             at = at,
+            powerW = power,
+            powerAt = if (power != null) rawPowerAt else 0L,
         )
-        FcLocal.show(ctx, st)
+        FcRoute.show(ctx, st)
         return true
     }
 }

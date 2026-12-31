@@ -11,7 +11,7 @@ package com.niunine.theme
 object Config {
 
     /** 与 build.gradle.kts 的 versionName 保持一致；宿主日志里打的版本号取自这里。 */
-    const val VERSION = "2.22.4"
+    const val VERSION = "2.27.1"
 
     /** 配置的 SharedPreferences 文件名。模块 App 写、[ConfigProvider] 读，两边必须同名。 */
     const val PREF_FOR_APP = "config"
@@ -147,6 +147,20 @@ object Config {
      */
     var officialBoost = false
 
+    /**
+     * 小米超级岛（2.24.0）。
+     *
+     * 流体云里的第三种模式：同样由宿主读车况、模块 App 发通知，但通知按小米官方
+     * 《超级岛开发指南》带上 `miui.focus.param`（大岛 / 小岛 / 状态栏 / 息屏 / 分享），
+     * 只在 HyperOS 3（焦点通知协议 >= 3 且 persist.sys.feature.island=true）上渲染成岛。
+     * 非小米系统上它自动退回模块流体云卡片（[com.niunine.theme.fc.FcRoute]），
+     * 所以宿主侧的采集门禁认 [fcActive] 而不是单独认 [fluidCloud]。
+     */
+    var miIsland = false
+
+    /** 充电上岛整条链路（模块流体云 / 小米超级岛）是否开着 —— 宿主进程里所有采集/保活门禁都用它。 */
+    val fcActive: Boolean get() = fluidCloud || miIsland
+
     fun apply(remote: Map<String, Any?>?) {
         if (remote == null) return
         (remote["enableTheme"] as? Boolean)?.let { enableTheme = it }
@@ -163,6 +177,7 @@ object Config {
         (remote["forceTier"] as? Int)?.let { forceTier = it }
         (remote["fluidCloud"] as? Boolean)?.let { fluidCloud = it }
         (remote["officialBoost"] as? Boolean)?.let { officialBoost = it }
+        (remote["miIsland"] as? Boolean)?.let { miIsland = it }
     }
 
     // 说明：这里曾经有 loadFrom()/loadFromProvider() —— 分别走 LSPosed 远程 prefs
@@ -186,7 +201,8 @@ object Config {
         appendLine("diag          = $diag")
         appendLine("forceTier     = $forceTier")
         appendLine("fluidCloud    = $fluidCloud   （模块流体云：模块自己读车况并发通知）")
-        appendLine("officialBoost = $officialBoost   （官方流体云：充电时进程内调 OPPO 车联 SDK 初始化 + 闹钟保底，可手动唤醒）")
+        appendLine("officialBoost = $officialBoost   （OPPO 流体云：充电时进程内调 OPPO 车联 SDK 初始化 + 闹钟保底，可手动唤醒）")
+        appendLine("miIsland      = $miIsland   （小米超级岛：HyperOS 上按官方 miui.focus.param 显示充电流体岛，其他系统退回模块卡片）")
         appendLine()
         appendLine("日志（宿主进程里）：")
         appendLine("/sdcard/Android/data/com.niu.cloud/files/NiuNine/niunine.log")

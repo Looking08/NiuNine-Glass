@@ -9,7 +9,7 @@ import android.util.Log
  *
  * 目前唯一的通道是显式广播 `FcReceiver`；拆出来是为了以后多通道（服务 / Provider）
  * 好接。这里用落盘的 `last_handled` 签名去重：签名由
- * `op|at|battery|rangeKm|minutes|charging` 组成，同一条数据重复到达时第二次跳过。
+ * `op|at|battery|rangeKm|minutes|charging|power` 组成，同一条数据重复到达时第二次跳过。
  */
 internal object FcIntake {
 
@@ -31,7 +31,8 @@ internal object FcIntake {
                     "${intent.getIntExtra("battery", -1)}|" +
                     "${intent.getIntExtra("rangeKm", -1)}|" +
                     "${intent.getIntExtra("minutes", -1)}|" +
-                    "${intent.getIntExtra("charging", -1)}"
+                    "${intent.getIntExtra("charging", -1)}|" +
+                    "${intent.getIntExtra("power", -1)}"
 
             val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             if (sp.getString(K_LAST_HANDLED, "") == sig) {
@@ -41,8 +42,8 @@ internal object FcIntake {
             sp.edit().putString(K_LAST_HANDLED, sig).apply()
 
             when (op) {
-                FcRemote.OP_CANCEL -> FcLocal.cancel(ctx)
-                else -> FcLocal.show(ctx, parse(intent))
+                FcRemote.OP_CANCEL -> FcRoute.cancel(ctx)
+                else -> FcRoute.show(ctx, parse(intent))
             }
         }.onFailure {
             Log.w(TAG, "处理推送失败：${it.javaClass.simpleName} ${it.message}", it)
@@ -65,6 +66,16 @@ internal object FcIntake {
             0 -> false
             else -> null
         }
-        return FcStatus(battery, charging, rangeKm, minutes, i.getLongExtra("at", 0L))
+        val powerW = FcStatus.validPower(i.getIntExtra("power", -1))
+        val powerAt = i.getLongExtra("powerAt", 0L)
+        return FcStatus(
+            battery = battery,
+            charging = charging,
+            rangeKm = rangeKm,
+            minutes = minutes,
+            at = i.getLongExtra("at", 0L),
+            powerW = powerW,
+            powerAt = if (powerW != null) powerAt else 0L,
+        )
     }
 }

@@ -75,7 +75,9 @@ object FcRemote {
                 false -> 0
                 null -> -1
             },
-            at = st.at
+            at = st.at,
+            power = st.powerW ?: -1,
+            powerAt = st.powerAt,
         )
     }
 
@@ -97,7 +99,9 @@ object FcRemote {
         rangeKm: Int = -1,
         minutes: Int = -1,
         charging: Int = -1,
-        at: Long = 0L
+        at: Long = 0L,
+        power: Int = -1,
+        powerAt: Long = 0L
     ) {
         runCatching {
             val i = Intent(ACTION).apply {
@@ -109,6 +113,8 @@ object FcRemote {
                 putExtra("minutes", minutes)
                 putExtra("charging", charging)
                 putExtra("at", at)
+                putExtra("power", power)
+                putExtra("powerAt", powerAt)
             }
             /*
              * 2.19.0：回到「和充电助手一样」的单通道 —— 只发显式广播。
@@ -128,7 +134,7 @@ object FcRemote {
                 true
             }.getOrElse { false }
             if (op != OP_WAKE) {
-                Kit.log("[fc] 已推送 op=$op battery=$battery range=$rangeKm charging=$charging viaBc=$viaBc")
+                Kit.log("[fc] 已推送 op=$op battery=$battery range=$rangeKm charging=$charging power=$power viaBc=$viaBc")
             }
         }.onFailure {
             Kit.log("[fc] 跨进程推数据失败：${it.javaClass.simpleName} ${it.message}")

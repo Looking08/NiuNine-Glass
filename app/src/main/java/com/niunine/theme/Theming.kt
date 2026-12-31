@@ -375,7 +375,6 @@ object Theming {
     private fun refreshDockSkin() {
         runCatching { glassView?.refreshSkin() }
         runCatching { dropletView?.refreshSkin() }
-        runCatching { lensView?.refreshSkin() }
         runCatching { overlayView?.invalidate() }
     }
 
@@ -787,10 +786,8 @@ object Theming {
         DockController.onSelectionChanged = { idx ->
             val changed = selectedTab != idx
             selectedTab = idx
-            // 条带缓存里画着页签的选中色，选中项真的变了才作废（attach 每 400ms 都会回调一次同名索引）
             if (changed) runCatching {
-                lensView?.invalidateStrip()
-                // 切页签 = 换了整页内容：玻璃背景也必须重抓，否则底栏会停留在上一页的画面
+                // 切页签 = 换了整页内容：玻璃背景必须重录，否则底栏会停留在上一页的画面
                 glassView?.invalidateBackdrop()
             }
             runCatching {
@@ -870,17 +867,12 @@ object Theming {
             parent.addView(glass, idx)     // 先用 bind 时的初值，紧接着由控制器统一校准
             glassView = glass
 
-            // 子胶囊插在「玻璃之后、底栏之前」，再由控制器校准尺寸与落点
+            // 子胶囊插在「底栏之后、触摸层之前」（2.27.0 起挂在页签之上：它按住时要把页签
+            // 放大后重画进透镜里），再由控制器校准尺寸与落点
             ensureDroplet(parent, bar)
 
             // 几何交给 DockController：同宽、同底边距、同位移基准
             DockController.attach(act, bar, glass)
-
-            // 透镜插在「底栏之后、触摸层之前」—— 它要把页签图标放大后重画，
-            // 所以必须盖在图标**上面**（子胶囊正好相反，见 ensureDroplet 的注释）
-            ensureLens(parent, bar)
-            // 玻璃背景停稳 160ms 后预抓透镜条带，避免按下那颗胶囊时临时重建条带掉帧
-            lensView?.let { lv -> glass.onBackdropSettled = { runCatching { lv.prewarmStrip() } } }
 
             ensureOverlay(parent, ctx)
 
@@ -900,8 +892,6 @@ object Theming {
                     neutralizeBar(bar)
                     glass.bind(bar)
                     DockController.attach(act, bar, glass)
-                    // 高度变了 → 透镜的两个档位尺寸也要重算，否则会沿用旧高度长歪
-                    lensView?.let { DockController.attachLens(bar, it) }
                 }
             }
             Kit.log(
@@ -920,18 +910,16 @@ object Theming {
     /**
      * 挂载子胶囊（选中页签背后那颗会滑动的玻璃小胶囊）。
      *
-     * **插入位置是这里唯一的难点**，z 序必须是：
+     * **2.27.0 按参考模块 mmliquidglass 的 z 序：挂在页签之上。**
      *
      * ```
-     * DockGlassView  <  DockDropletView  <  BottomBarLayout  <  DockTouchOverlay
-     *     外层玻璃         子胶囊              页签图标文字         透明触摸层
+     * DockGlassView  <  BottomBarLayout  <  DockDropletView  <  DockTouchOverlay
+     *     外层玻璃          页签图标文字          子胶囊              透明触摸层
      * ```
      *
-     *  - 插在玻璃**之前** → 被玻璃那层白面盖掉，看不见（等于没做）；
-     *  - 插在页签**之后** → 会把图标和文字盖住。
-     *
-     * 调用时机上，玻璃已经先一步插在 bar 的原索引处，所以此刻
-     * `indexOfChild(bar)` 正好是「bar 之前、glass 之后」的那个位置。
+     * 子胶囊在页签之上，因为它按住时要把「放大 1.1× 且着选中色的页签行副本」画进
+     * 自己的透镜里；静止时它再叠一层 5%~10% 的 wash 并把选中的页签原样重画回去，
+     * 所以图标文字不会被 wash 染色，也看不到多盖了一层。
      */
     private fun ensureDroplet(parent: ViewGroup, bar: View): DockDropletView? {
         if (!Config.dropletIndicator) return null
@@ -944,7 +932,7 @@ object Theming {
         (existing?.parent as? ViewGroup)?.removeView(existing)
         return runCatching {
             val dv = DockDropletView(bar.context)
-            val at = parent.indexOfChild(bar).coerceAtLeast(0)
+            val at = (parent.indexOfChild(bar) + 1).coerceIn(0, parent.childCount)
             // **绝不能用默认 LayoutParams 插入。**
             // `addView(v, index)` 会让 FrameLayout 生成 MATCH_PARENT×MATCH_PARENT，
             // 也就是「铺满整个内容区」。只要后面任何一步校准失败（异常、测量未完成、
@@ -969,20 +957,19 @@ object Theming {
     }
 
     /**
-     * 兜底：确保子胶囊在**页签之下**。
+     * 兜底：确保子胶囊在**页签之上、触摸层之下**。
      *
-     * 正常路径下 `addView(dv, indexOfChild(bar))` 必然满足，但这条约束一旦破掉，
-     * 后果是「一整片白把四个页签的图标和文字糊住」—— 症状极难和别的问题区分。
-     * 所以宁可在每次 ensure 时用两行代码核一遍。
+     * 正常路径下 `addView(dv, indexOfChild(bar) + 1)` 必然满足；一旦落到底栏下面，
+     * 按住时放大染色的页签副本会被宿主真正的页签盖住，透镜里什么也看不到。
      */
     private fun fixDropletOrder(parent: ViewGroup, bar: View, dv: View) {
         runCatching {
             val di = parent.indexOfChild(dv)
             val bi = parent.indexOfChild(bar)
-            if (di >= 0 && bi >= 0 && di > bi) {
+            if (di >= 0 && bi >= 0 && di <= bi) {
                 parent.removeView(dv)
-                parent.addView(dv, parent.indexOfChild(bar).coerceAtLeast(0))
-                Kit.log("[theme] 子胶囊 z 序错误（$di > $bi），已重插到 ${parent.indexOfChild(dv)}")
+                parent.addView(dv, (parent.indexOfChild(bar) + 1).coerceIn(0, parent.childCount))
+                Kit.log("[theme] 子胶囊 z 序错误（$di <= $bi），已重插到 ${parent.indexOfChild(dv)}")
             }
         }
     }
@@ -990,60 +977,8 @@ object Theming {
     private var noBarWarned: MutableSet<Activity> =
         java.util.Collections.newSetFromMap(WeakHashMap<Activity, Boolean>())
 
-    // ------------------------------------------------------------- 透镜（2.18.0）
-
-    private var lensView: DockLensView? = null
-
     /**
-     * 挂载「按住冒出来的玻璃透镜」。
-     *
-     * 插入位置和子胶囊**正好相反**：`addView(lv, indexOfChild(bar) + 1)`，
-     * 也就是盖在四个页签之上。原因只有一个 ——
-     *
-     * > 透镜里要看到**被放大的图标**。它必须自己把「玻璃 + 图标」重画一遍，
-     * > 如果它待在图标下面，屏幕上会是「原图标 + 放大图标」两份。
-     *
-     * 它也不会抢手势：不是 clickable、没有 touch listener，
-     * `FrameLayout` 命中它之后 `onTouchEvent` 返回 false，事件原样落到下面的底栏。
-     */
-    private fun ensureLens(parent: ViewGroup, bar: View) {
-        if (!Config.dropletIndicator) return
-        val existing = lensView
-        if (existing != null && existing.parent === parent) {
-            fixLensOrder(parent, bar, existing)
-            DockController.attachLens(bar, existing)
-            return
-        }
-        (existing?.parent as? ViewGroup)?.removeView(existing)
-        runCatching {
-            val lv = DockLensView(bar.context)
-            val at = (parent.indexOfChild(bar) + 1).coerceIn(0, parent.childCount)
-            // 先给 1×1 占位：默认 LayoutParams 会铺满整块内容区（见 ensureDroplet 的教训）
-            parent.addView(
-                lv, at,
-                FrameLayout.LayoutParams(1, 1, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
-            )
-            lensView = lv
-            DockController.attachLens(bar, lv)
-            Kit.log("[theme] 透镜已插入 index=$at barIndex=${parent.indexOfChild(bar)} childCount=${parent.childCount}")
-        }.onFailure { Kit.log("[theme] 透镜挂载失败", it) }
-    }
-
-    /** 透镜必须在页签**之上**、触摸层之下。触摸层是最后一个孩子，所以这里只需要 ≥ bar+1。 */
-    private fun fixLensOrder(parent: ViewGroup, bar: View, lv: View) {
-        runCatching {
-            val li = parent.indexOfChild(lv)
-            val bi = parent.indexOfChild(bar)
-            if (li >= 0 && bi >= 0 && li <= bi) {
-                parent.removeView(lv)
-                parent.addView(lv, (parent.indexOfChild(bar) + 1).coerceIn(0, parent.childCount))
-                Kit.log("[theme] 透镜 z 序错误（$li <= $bi），已重插到 ${parent.indexOfChild(lv)}")
-            }
-        }
-    }
-
-    /**
-     * 透明触摸层：覆盖在胶囊正上方，负责「长按拖动 / 短按转发点击」。
+     * 透明触摸层：覆盖在胶囊正上方，负责「横向拖动 / 短按转发点击」。
      *
      * 必须是父容器的**最后一个**子 View（最上层），否则页签会先吃掉 DOWN，
      * 它连一个事件都收不到。
@@ -1365,7 +1300,7 @@ object Theming {
     }
 
     private fun isOwnDockView(v: View): Boolean =
-        v is DockGlassView || v is DockDropletView || v is DockLensView ||
+        v is DockGlassView || v is DockDropletView ||
             v is DockGripView || v is DockTouchOverlay
 
     /**

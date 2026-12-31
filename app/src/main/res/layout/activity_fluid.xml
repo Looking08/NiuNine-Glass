@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  流体云二级菜单页（2.21.0）：只做入口，不再直接放设置。
+  充电上岛二级菜单页（2.21.0 起为流体云，2.26.2 改名充电上岛）：只做入口，不再直接放设置。
   - 模块流体云：模块自己读车况、发通知；
-  - 官方流体云：进程内唤醒官方 OPPO 车联 SDK + 闹钟保底 + 手动唤醒。
-  两种模式互相独立，可以同时开启。
+  - OPPO 流体云（2.26.2 前叫「官方流体云」）：进程内唤醒官方 OPPO 车联 SDK + 闹钟保底 + 手动唤醒；
+  - 小米超级岛：HyperOS 3+ 状态栏超级岛。
+  三种模式互相独立，可以同时开启。
 -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/root"
@@ -63,7 +64,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="3dp"
-                    android:text="流体云 · 两种模式"
+                    android:text="充电上岛 · 三种模式"
                     android:textColor="@color/text_sub"
                     android:textSize="13sp" />
             </LinearLayout>
@@ -74,7 +75,7 @@
             android:layout_marginStart="22dp"
             android:layout_marginTop="4dp"
             android:layout_marginEnd="22dp"
-            android:text="两种模式互相独立，可以同时开启，方便对照效果。" />
+            android:text="三种模式互相独立，可以同时开启；模块流体云与小米超级岛同时开时只显示超级岛，避免同一份车况叠两条通知。" />
 
         <!-- ================= 入口一：模块流体云 ================= -->
         <LinearLayout
@@ -122,7 +123,7 @@
                 android:textSize="26sp" />
         </LinearLayout>
 
-        <!-- ================= 入口二：官方流体云 ================= -->
+        <!-- ================= 入口二：OPPO 流体云（原官方流体云） ================= -->
         <LinearLayout
             android:id="@+id/cardOfficialFluid"
             style="@style/Card"
@@ -143,7 +144,7 @@
 
                 <TextView
                     style="@style/CardTitle"
-                    android:text="官方流体云"
+                    android:text="OPPO 流体云"
                     android:textSize="20sp" />
 
                 <TextView
@@ -156,6 +157,52 @@
 
             <TextView
                 android:id="@+id/tvOfficialFluidBadge"
+                style="@style/Badge"
+                android:layout_marginEnd="8dp"
+                android:text="读取中" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="›"
+                android:textColor="@color/text_hint"
+                android:textSize="26sp" />
+        </LinearLayout>
+
+        <!-- ================= 入口三：小米超级岛 ================= -->
+        <LinearLayout
+            android:id="@+id/cardMiIsland"
+            style="@style/Card"
+            android:layout_marginTop="12dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?android:attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingTop="22dp"
+            android:paddingBottom="22dp">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    style="@style/CardTitle"
+                    android:text="小米超级岛"
+                    android:textSize="20sp" />
+
+                <TextView
+                    android:id="@+id/tvMiIslandState"
+                    style="@style/Hint"
+                    android:layout_marginTop="6dp"
+                    android:text="读取中…"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvMiIslandBadge"
                 style="@style/Badge"
                 android:layout_marginEnd="8dp"
                 android:text="读取中" />

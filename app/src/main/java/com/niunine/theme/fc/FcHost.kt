@@ -95,7 +95,7 @@ object FcHost {
 
     /** 小牛界面到前台：唤醒模块 + 把手头新鲜的真实状态立刻重推一次。 */
     private fun onForeground(app: Application) {
-        if (!Config.fluidCloud) return
+        if (!Config.fcActive) return
         val now = System.currentTimeMillis()
         if (now - lastWakeAt >= FOREGROUND_GAP_MS) {
             lastWakeAt = now
@@ -114,7 +114,7 @@ object FcHost {
      * 这不是新的数据采集，只是把刚在小牛界面里读到的同一份真实读数带着新的时间戳重发。
      */
     private fun onBackground(app: Application) {
-        if (!Config.fluidCloud) return
+        if (!Config.fcActive) return
         FcEngine.onHostBackground(app)
     }
 
@@ -128,7 +128,7 @@ object FcHost {
                 keepAliveRunning = false
                 return
             }
-            if (!Config.fluidCloud) {
+            if (!Config.fcActive) {
                 keepAliveRunning = false
                 return
             }

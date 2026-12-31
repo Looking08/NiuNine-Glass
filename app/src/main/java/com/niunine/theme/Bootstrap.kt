@@ -80,10 +80,10 @@ object Bootstrap {
              * 注意装配时机：必须在 Config 加载（ConfigCache）之后，
              * 所以放在主题层后面，不能提到前面去。
              */
-            if (Config.fluidCloud || Config.officialBoost) {
+            if (Config.fcActive || Config.officialBoost) {
                 step("网络源") { com.niunine.theme.fc.NetSource.install(api, cl) }
             } else {
-                Kit.log("[net] 流体云与官方流体云均未开启，跳过网络源")
+                Kit.log("[net] 模块流体云/超级岛与官方流体云均未开启，跳过网络源")
             }
 
             /*
@@ -92,7 +92,7 @@ object Bootstrap {
              * 注册本身很轻，不跟开关绑定 —— 用户中途打开开关也能立刻生效。
              */
             ctx?.let { c ->
-                step("官方强化") { com.niunine.theme.fc.OcsBoost.onHostReady(c) }
+                step("OPPO 流体云（官方车联唤醒）") { com.niunine.theme.fc.OcsBoost.onHostReady(c) }
                 step("流体云刷新应答") { com.niunine.theme.fc.FcEngine.registerRefreshResponder(c) }
                 /*
                  * 2.19.0：宿主保活唤醒 —— 和充电助手一样：小牛切前台时唤醒模块，
@@ -104,7 +104,7 @@ object Bootstrap {
                         com.niunine.theme.fc.FcHost.install(c)
                     }
                 }
-                if (Config.fluidCloud) {
+                if (Config.fcActive) {
                     step("流体云宿主保活") {
                         android.os.Handler(android.os.Looper.getMainLooper()).post {
                             com.niunine.theme.fc.FcHost.startKeepAlive()
@@ -137,7 +137,7 @@ object Bootstrap {
             Kit.currentApplication()?.let { com.niunine.theme.fc.OcsBoost.onConfigChanged(it) }
         }.onFailure { Kit.log("[config] 官方强化即时应用失败", it) }
         runCatching {
-            if (!Config.fluidCloud) {
+            if (!Config.fcActive) {
                 com.niunine.theme.fc.FcEngine.cancelNow()
             } else {
                 // 用户中途打开开关：立刻把宿主保活唤醒跑起来（之前没开时是停的）
